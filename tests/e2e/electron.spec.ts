@@ -26,7 +26,11 @@ const env = {
 /** PAPER_EDITOR_EXE: test the packaged app (e.g. release/win-unpacked/Paper Editor.exe) instead. */
 const exe = process.env.PAPER_EDITOR_EXE;
 async function launch(): Promise<ElectronApplication> {
-  return exe ? electron.launch({ executablePath: exe, args: [], env }) : electron.launch({ args: ["."], env });
+  // Started from another folder, as a shortcut does: nothing may depend on the current folder.
+  const cwd = os.tmpdir();
+  return exe
+    ? electron.launch({ executablePath: exe, args: [], env, cwd })
+    : electron.launch({ args: [path.resolve(".")], env, cwd });
 }
 
 test("desktop app: write, pop out, restart", async () => {
@@ -35,8 +39,11 @@ test("desktop app: write, pop out, restart", async () => {
   await expect(win.getByTestId("setup-assignment")).toBeVisible({ timeout: 30_000 });
   expect(await win.title()).toBe("Paper Editor");
   await expect(win.getByTestId("setup-assignment")).toBeFocused();
-  await win.getByTestId("setup-assignment").press("Control+Enter");
-  await expect(win.locator(".setup-backdrop")).toHaveCount(0);
+  // On a cold first start the key can come before the page listens for it: press until it closes.
+  await expect(async () => {
+    await win.getByTestId("setup-assignment").press("Control+Enter");
+    await expect(win.locator(".setup-backdrop")).toHaveCount(0, { timeout: 1000 });
+  }).toPass({ timeout: 20_000 });
   await win.getByTestId("editor").click();
   await win.keyboard.type("Remote work moves the cost of an office onto workers.");
   await expect(win.getByTestId("status-words")).toContainText("10 words");

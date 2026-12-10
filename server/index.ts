@@ -3,10 +3,9 @@
 // the whole thing runs on one port.
 
 import "dotenv/config";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { serve } from "@hono/node-server";
-import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono, type Context } from "hono";
 import type { AiCheck, AiSettings, AiSettingsUpdate, HealthResponse } from "../shared/api";
 import { TASKS } from "../shared/api";
@@ -131,8 +130,37 @@ chatRoutes(app, mode);
 const dist = process.env.PAPER_EDITOR_DIST || path.resolve(import.meta.dirname, "..", "dist");
 const serveClient = process.env.SERVE_CLIENT === "1" && existsSync(path.join(dist, "index.html"));
 if (serveClient) {
-  const root = path.relative(process.cwd(), dist) || ".";
-  app.use("/*", serveStatic({ root }));
+  // Files by their full path: the desktop app's dist/ (inside app.asar) can be
+  // anywhere, not under the current folder.
+  const types: Record<string, string> = {
+    ".js": "text/javascript; charset=utf-8",
+    ".mjs": "text/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".html": "text/html; charset=utf-8",
+    ".json": "application/json",
+    ".svg": "image/svg+xml",
+    ".png": "image/png",
+    ".ico": "image/x-icon",
+    ".woff2": "font/woff2",
+    ".woff": "font/woff",
+    ".ttf": "font/ttf",
+    ".wasm": "application/wasm",
+    ".map": "application/json",
+    ".txt": "text/plain; charset=utf-8",
+  };
+  app.get("/*", async (c, next) => {
+    let rel: string;
+    try {
+      rel = decodeURIComponent(c.req.path);
+    } catch {
+      return next();
+    }
+    const file = path.join(dist, rel);
+    if (rel === "/" || !file.startsWith(dist + path.sep) || !existsSync(file) || !statSync(file).isFile()) return next();
+    const type = types[path.extname(file).toLowerCase()] ?? "application/octet-stream";
+    const cache = rel.startsWith("/assets/") ? "public, max-age=31536000, immutable" : "no-cache";
+    return c.body(readFileSync(file), 200, { "Content-Type": type, "Cache-Control": cache });
+  });
   // Anything else is the app itself.
   const indexHtml = readFileSync(path.join(dist, "index.html"), "utf8");
   app.get("*", (c) => (c.req.path.startsWith("/api/") ? c.notFound() : c.html(indexHtml)));
