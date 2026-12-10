@@ -1,0 +1,42 @@
+# Builds the desktop app for Windows, Mac and Linux and attaches the
+# installers to a GitHub release. Runs when a version tag is pushed:
+#   npm version patch && git push --follow-tags
+name: Release desktop app
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: --win
+          - os: macos-latest
+            target: --mac
+          - os: ubuntu-latest
+            target: --linux
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node node_modules/electron/install.js
+      - run: npx tsc --noEmit -p tsconfig.json
+      - run: npx vitest run
+      - run: node scripts/build-electron.mjs
+      - run: npx electron-builder ${{ matrix.target }} --publish always
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # No paid signing certificate: Windows and Mac warn the first time (see README).
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"

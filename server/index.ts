@@ -128,7 +128,7 @@ folderRoutes(app);
 chatRoutes(app, mode);
 
 // ---- the built app (npm start) ----
-const dist = path.resolve(import.meta.dirname, "..", "dist");
+const dist = process.env.PAPER_EDITOR_DIST || path.resolve(import.meta.dirname, "..", "dist");
 const serveClient = process.env.SERVE_CLIENT === "1" && existsSync(path.join(dist, "index.html"));
 if (serveClient) {
   const root = path.relative(process.cwd(), dist) || ".";

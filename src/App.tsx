@@ -32,6 +32,18 @@ import type { ChatRequest } from "../shared/api";
 type Overlay = null | { kind: "setup"; isNew: boolean } | { kind: "documents" } | { kind: "sources" } | { kind: "settings"; focusAi?: boolean } | { kind: "plan" };
 
 const AUTOSAVE_MS = 1000;
+/** Running in the desktop app (Electron), not a browser tab. */
+const IS_DESKTOP = /\bElectron\//.test(navigator.userAgent);
+const POPPED_KEY = "paper-editor.popped";
+function loadPopped(): Record<PopName, boolean> {
+  const none = { chat: false, panel: false };
+  if (!IS_DESKTOP) return none;
+  try {
+    return { ...none, ...JSON.parse(localStorage.getItem(POPPED_KEY) ?? "{}") };
+  } catch {
+    return none;
+  }
+}
 const COVERAGE_DEBOUNCE_MS = 1500;
 
 function titleOf(editor: Editor): string {
@@ -157,9 +169,14 @@ export default function App() {
   }, [setView]);
 
   // ---- chat (left side) ----
-  const [chatOpen, setChatOpen] = useState(false);
+  // A chat that was popped out when the desktop app closed opens again with it.
+  const [chatOpen, setChatOpen] = useState(() => loadPopped().chat);
   // ---- pop-out windows for the chat and the side panel ----
-  const [popped, setPopped] = useState<Record<PopName, boolean>>({ chat: false, panel: false });
+  // In the desktop app, windows can open without a click, so popped-out ones come back at start.
+  const [popped, setPopped] = useState<Record<PopName, boolean>>(loadPopped);
+  useEffect(() => {
+    if (IS_DESKTOP) localStorage.setItem(POPPED_KEY, JSON.stringify(popped));
+  }, [popped]);
   const popWin = useRef<Partial<Record<PopName, Window | null>>>({});
   const togglePop = useCallback((name: PopName) => setPopped((p) => ({ ...p, [name]: !p[name] })), []);
   const chatInputRef = useRef<HTMLTextAreaElement>(null);
@@ -774,6 +791,23 @@ export default function App() {
           onCopy={copyRich}
           onMarkdown={downloadMarkdown}
           onExportLog={exportLog}
+          onBackup={async () => {
+            await saveNow();
+            const backup = await store.exportAll();
+            downloadFile(`paper-editor-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(backup), "application/json");
+            return backup.docs.length;
+          }}
+          onRestore={async (file) => {
+            try {
+              await saveNow();
+              const r = await store.importAll(JSON.parse(await file.text()));
+              setDocs(await store.listDocs());
+              const parts = [`${r.added} added`, r.updated ? `${r.updated} updated` : "", r.kept ? `${r.kept} already here (kept)` : ""];
+              return `Restored: ${parts.filter(Boolean).join(", ")}. Press | then d to open them.`;
+            } catch (err) {
+              return err instanceof SyntaxError ? "That file isn't a Paper Editor backup." : String((err as Error).message ?? err);
+            }
+          }}
         />
       )}
     </div>

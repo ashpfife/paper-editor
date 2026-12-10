@@ -8,3 +8,5 @@ playwright-report
 .claude/settings.local.json
 .paper-editor/
 *.log
+release/
+electron-dist/

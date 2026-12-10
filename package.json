@@ -3,7 +3,9 @@
   "private": true,
   "description": "A keyboard-first writing editor for class papers, with Claude as a helper that never writes the paper for you.",
   "license": "MIT",
-  "engines": { "node": ">=22.12" },
+  "engines": {
+    "node": ">=22.12"
+  },
   "version": "0.1.0",
   "type": "module",
   "scripts": {
@@ -14,35 +16,106 @@
     "build": "tsc --noEmit -p tsconfig.json && vite build",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "electron:build": "node scripts/build-electron.mjs",
+    "electron": "node scripts/build-electron.mjs && electron .",
+    "dist:win": "node scripts/build-electron.mjs && electron-builder --win",
+    "dist:mac": "node scripts/build-electron.mjs && electron-builder --mac",
+    "dist:linux": "node scripts/build-electron.mjs && electron-builder --linux"
   },
-  "dependencies": {
+  "dependencies": {},
+  "devDependencies": {
     "@anthropic-ai/sdk": "^1.15.0",
     "@hono/node-server": "^2.1.11",
+    "@playwright/test": "^1.65.1",
     "@tiptap/core": "^3.35.1",
     "@tiptap/extensions": "^3.35.1",
     "@tiptap/pm": "^3.35.1",
     "@tiptap/react": "^3.35.1",
     "@tiptap/starter-kit": "^3.35.1",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "concurrently": "^10.0.7",
     "dotenv": "^18.0.10",
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
     "hono": "^4.13.23",
     "idb": "^8.0.4",
     "mammoth": "^1.13.1",
     "pdfjs-dist": "^6.5.438",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "zod": "^4.6.7"
-  },
-  "devDependencies": {
-    "@playwright/test": "^1.65.1",
-    "@types/node": "^26.6.11",
-    "@types/react": "^19.3.3",
-    "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^6.3.0",
-    "concurrently": "^10.0.7",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vite": "^8.4.0",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "zod": "^4.6.7"
+  },
+  "allowScripts": {
+    "electron@45.7.0": true,
+    "esbuild@0.28.2": true,
+    "electron-winstaller@5.4.0": true
+  },
+  "main": "electron/main.mjs",
+  "productName": "Paper Editor",
+  "build": {
+    "appId": "io.github.papereditor.app",
+    "productName": "Paper Editor",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**",
+      "electron/**",
+      "electron-dist/**",
+      "build/icon.png",
+      "package.json"
+    ],
+    "asar": true,
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Paper Editor",
+      "artifactName": "Paper-Editor-Setup-${version}.${ext}"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "category": "public.app-category.productivity",
+      "artifactName": "Paper-Editor-${version}-${arch}.${ext}"
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "category": "Office",
+      "artifactName": "Paper-Editor-${version}.${ext}"
+    },
+    "publish": {
+      "provider": "github",
+      "releaseType": "release"
+    }
   }
 }

@@ -4,11 +4,44 @@ A keyboard-first writing editor for class papers. You write the paper; the
 editor helps when you need a word or are stuck on what to say next. It never
 inserts a full sentence.
 
-It runs on your own computer, in your browser. Your papers stay in the
-browser's storage on your computer. The text the AI needs is sent to Anthropic
+It runs on your own computer, as a desktop app or in your browser. Your papers
+stay on your computer. The text the AI needs is sent to Anthropic
 (the company behind Claude), using your own API key.
 
 ## Get started
+
+### The desktop app (easiest)
+
+Download the installer for your computer from the
+[Releases page](https://github.com/ashpfife/paper-editor/releases/latest):
+
+- **Windows:** `Paper-Editor-Setup-….exe`. Run it; it installs in a few
+  seconds and adds Paper Editor to the Start menu and the desktop. The app
+  isn't signed with a paid certificate, so Windows may say it protected your
+  PC: click *More info* → *Run anyway*.
+- **Mac:** the `.dmg` for your Mac (`arm64` for Apple silicon, M1 and later;
+  `x64` for older Intel Macs). Drag Paper Editor to Applications. The first
+  time, right-click it → *Open* → *Open*. If macOS says it is damaged, run
+  `xattr -cr "/Applications/Paper Editor.app"` in Terminal once.
+- **Linux:** the `.AppImage`. Make it executable (`chmod +x`) and run it.
+
+Nothing else is needed (no Node.js). Then add your API key: click **demo AI ·
+add key** in the bottom bar, paste the key under **AI** and press Enter (see
+below for getting a key). The desktop app and the browser version share the
+key and AI settings.
+
+**Moving papers between the browser version and the app.** Each keeps its own
+papers. In the one that has them, open Settings (`|` then `,`) → **Your
+papers** → **Save a backup of all papers**. In the other, **Restore from a
+backup…** and pick that file. Restoring only adds: a paper already there is
+kept unless the backup's copy is newer. A backup now and then is a good idea
+anyway.
+
+In the desktop app, chat and side panel pop-outs are ordinary windows, and the
+ones you had popped out open again, where you left them, next time. Right-click
+a misspelled word for suggestions.
+
+### The browser version
 
 You need two things:
 
@@ -71,6 +104,21 @@ Settings takes its place. `npm start` is the one-port production run the start
 files use (`scripts/start.mjs`): it installs, builds when the code changed,
 then serves the built app and the API together. `PORT=…` picks another port;
 `AI_MODE=mock` forces demo mode; `PAPER_EDITOR_CONFIG=…` moves the settings file.
+
+**The desktop app** (Electron, `electron/main.mjs`) runs the same server inside
+the app on `127.0.0.1:47615` and shows the built client from it.
+
+```powershell
+npm run electron         # build, then run the app from this folder
+npm run dist:win         # build the Windows installer into release/ (dist:mac, dist:linux too)
+```
+
+`scripts/build-electron.mjs` builds the client and bundles the server into
+`electron-dist/server.mjs`, so the packaged app needs no `node_modules`. To
+publish a release, bump the version and push the tag (`npm version patch` then
+`git push --follow-tags`): `.github/workflows/release.yml` builds all three
+installers and attaches them to a GitHub release. `scripts/make-icon.mjs`
+redraws `build/icon.png`.
 
 ## Sources
 
@@ -179,6 +227,10 @@ and starts its own API server in mock mode on port 8790, which it kills for
 step 14. Its sources folders go in a temp folder, not your Documents. Set
 `PW_CHANNEL=chrome` to use Chrome instead.
 
+`tests/e2e/electron.spec.ts` starts the desktop app itself (after `npm run
+electron:build`), in demo mode with its own storage; set
+`PAPER_EDITOR_EXE` to a packaged `Paper Editor.exe` to test that instead.
+
 ## Layout
 
 - `src/commands/` — the command registry, the key parser (a pure state machine) and the target resolver
@@ -189,6 +241,7 @@ step 14. Its sources folders go in a temp folder, not your Documents. Set
 - `tests/fixtures/` — source files for the tests; `make-fixtures.mjs` and `make-image-fixtures.mjs` regenerate them
 - `server/` — Hono server: `llm.ts` (the one provider wrapper), `prompts.ts` (all prompts), `handlers.ts` (no-prose checks, one retry, time limits), `mock.ts` (demo mode), `folders.ts` (the sources-folder routes, answered only for localhost JSON requests)
 - `shared/` — request/response types and the length rules, used by both sides
+- `electron/main.mjs` — the desktop app: starts the server, the window, pop-out windows, menus, spelling suggestions
 
 ## Where this differs from the spec
 

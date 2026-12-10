@@ -27,7 +27,12 @@ if (major < 20 || (major === 20 && minor < 19) || (major === 22 && minor < 12) |
 /** Runs a command and stops here if it fails. A string runs through the shell (npm is a .cmd file on Windows). */
 function run(cmd, args, what, hint = "") {
   say(`${what}…`);
-  const r = typeof cmd === "string" && !args ? spawnSync(cmd, { stdio: "inherit", shell: true }) : spawnSync(cmd, args, { stdio: "inherit" });
+  // The browser version doesn't need the desktop app's Electron download (~100 MB).
+  const env = { ...process.env, ELECTRON_SKIP_BINARY_DOWNLOAD: "1" };
+  const r =
+    typeof cmd === "string" && !args
+      ? spawnSync(cmd, { stdio: "inherit", shell: true, env })
+      : spawnSync(cmd, args, { stdio: "inherit", env });
   if (r.status !== 0) fail(`${what} failed (see above).${hint}`);
 }
 

@@ -1,0 +1,69 @@
+// The desktop app (Electron), as built by `npm run electron:build`: it starts
+// its own server, shows the app, writes and saves a paper, pops the chat out
+// into a real app window, and remembers the paper and the popped-out chat after a restart. Runs in
+// demo mode with its own storage and settings, never the real ones.
+// Skipped unless electron-dist/ has been built.
+
+import { test, expect, _electron as electron, type ElectronApplication } from "@playwright/test";
+import { existsSync, mkdtempSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+const built = existsSync(path.join("electron-dist", "server.mjs"));
+test.skip(!built, "run npm run electron:build first");
+
+const userData = mkdtempSync(path.join(os.tmpdir(), "pe-electron-"));
+const env = {
+  ...process.env,
+  PAPER_EDITOR_USER_DATA: userData,
+  PAPER_EDITOR_CONFIG: path.join(userData, "settings.json"),
+  PAPER_EDITOR_PORT: "47690",
+  ANTHROPIC_API_KEY: "",
+  AI_MODE: "mock",
+  SOURCES_ROOT: path.join(userData, "sources"),
+} as Record<string, string>;
+
+/** PAPER_EDITOR_EXE: test the packaged app (e.g. release/win-unpacked/Paper Editor.exe) instead. */
+const exe = process.env.PAPER_EDITOR_EXE;
+async function launch(): Promise<ElectronApplication> {
+  return exe ? electron.launch({ executablePath: exe, args: [], env }) : electron.launch({ args: ["."], env });
+}
+
+test("desktop app: write, pop out, restart", async () => {
+  let app = await launch();
+  let win = await app.firstWindow();
+  await expect(win.getByTestId("setup-assignment")).toBeVisible({ timeout: 30_000 });
+  expect(await win.title()).toBe("Paper Editor");
+  await expect(win.getByTestId("setup-assignment")).toBeFocused();
+  await win.getByTestId("setup-assignment").press("Control+Enter");
+  await expect(win.locator(".setup-backdrop")).toHaveCount(0);
+  await win.getByTestId("editor").click();
+  await win.keyboard.type("Remote work moves the cost of an office onto workers.");
+  await expect(win.getByTestId("status-words")).toContainText("10 words");
+
+  // The chat pops out into a real window of the app.
+  await win.keyboard.type("|c");
+  const [chatWin] = await Promise.all([app.waitForEvent("window"), win.getByTestId("chat-pop").click()]);
+  await expect(chatWin.getByTestId("chat-input")).toBeVisible();
+  await chatWin.getByTestId("chat-input").fill("Is my thesis clear?");
+  await chatWin.getByTestId("chat-input").press("Enter");
+  await expect(chatWin.getByTestId("chat-assistant")).toContainText("Demo mode");
+  expect(app.windows().length).toBe(2);
+
+  // The app's own zoom keys work (the menu doesn't take them).
+  await win.getByTestId("editor").click();
+  await win.keyboard.press("Control+Equal");
+  await expect(win.getByTestId("zoom-level")).toHaveText("110%");
+
+  // Saved; quit; start again: the paper is still there.
+  await expect(win.locator(".save")).not.toHaveClass(/dirty/);
+  await app.close();
+  app = await launch();
+  win = await app.firstWindow();
+  await expect(win.getByTestId("editor")).toContainText("Remote work moves the cost", { timeout: 30_000 });
+  // ...and the chat, popped out when the app closed, opens in its own window again.
+  await expect.poll(() => app.windows().length, { timeout: 10_000 }).toBe(2);
+  const again = app.windows().find((w) => w !== win)!;
+  await expect(again.getByTestId("chat-user")).toContainText("Is my thesis clear?");
+  await app.close();
+});

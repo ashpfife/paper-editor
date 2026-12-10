@@ -16,6 +16,8 @@ export function SettingsOverlay({
   onCopy,
   onMarkdown,
   onExportLog,
+  onBackup,
+  onRestore,
 }: {
   settings: Settings;
   onChange: (s: Settings) => void;
@@ -28,6 +30,10 @@ export function SettingsOverlay({
   onCopy: () => Promise<boolean>;
   onMarkdown: () => void;
   onExportLog: () => Promise<number>;
+  /** Saves every paper to one file; resolves to how many. */
+  onBackup: () => Promise<number>;
+  /** Adds the papers in a backup file; resolves to a message. */
+  onRestore: (file: File) => Promise<string>;
 }) {
   const [draft, setDraft] = useState<Settings>(settings);
   const [error, setError] = useState<string | null>(null);
@@ -43,9 +49,10 @@ export function SettingsOverlay({
     if (!err) onChange(next);
   };
   const setKey = (id: CommandId, value: string) => update({ ...draft, keys: { ...draft.keys, [id]: lastChar(value) } });
-  const flash = (msg: string) => {
+  const restoreRef = useRef<HTMLInputElement>(null);
+  const flash = (msg: string, ms = 2500) => {
     setNotice(msg);
-    setTimeout(() => setNotice(null), 2500);
+    setTimeout(() => setNotice(null), ms);
   };
 
   return (
@@ -144,6 +151,35 @@ export function SettingsOverlay({
             <button type="button" onClick={() => onMarkdown()} data-testid="download-md">
               Download Markdown
             </button>
+          </div>
+        </section>
+
+        <section>
+          <h2>Your papers</h2>
+          <p className="muted">
+            Papers are saved on this computer, in this app (or this browser). A backup is one file with every paper, its
+            sources, plan and chat: keep it somewhere safe, or restore it in the desktop app or another browser to move
+            your papers there.
+          </p>
+          <div className="settings-actions">
+            <button type="button" onClick={async () => flash(`Saved a backup of ${await onBackup()} papers.`)} data-testid="backup">
+              Save a backup of all papers
+            </button>
+            <button type="button" onClick={() => restoreRef.current?.click()} data-testid="restore">
+              Restore from a backup…
+            </button>
+            <input
+              ref={restoreRef}
+              type="file"
+              accept=".json,application/json"
+              hidden
+              onChange={async (e) => {
+                const f = e.target.files?.[0];
+                e.target.value = "";
+                if (f) flash(await onRestore(f), 6000);
+              }}
+              data-testid="restore-file"
+            />
           </div>
         </section>
 

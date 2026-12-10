@@ -102,13 +102,19 @@ export function PopOut({
     };
     // Browsers have no "moved" event for a window: check now and then.
     const timer = setInterval(save, 1500);
+    let appClosing = false;
     const onHide = () => {
       save();
       onWindowRef.current?.(null);
-      onClosedRef.current();
+      // The writer closed it: dock. (Not when the whole app is closing: in the
+      // desktop app it opens again next time.)
+      if (!appClosing) onClosedRef.current();
     };
     // Closing or reloading the app closes its windows too.
-    const onMainHide = () => w.close();
+    const onMainHide = () => {
+      appClosing = true;
+      w.close();
+    };
     w.addEventListener("resize", save);
     w.addEventListener("pagehide", onHide);
     window.addEventListener("pagehide", onMainHide);

@@ -141,3 +141,63 @@ export function getLastDocId(): string | null {
 export function setLastDocId(id: string): void {
   localStorage.setItem(LAST_DOC_KEY, id);
 }
+
+// ---- backup and restore: every paper, its sources and chat, in one file ----
+
+export type Backup = {
+  format: "paper-editor-backup";
+  version: 1;
+  exportedAt: number;
+  docs: Doc[];
+  sources: Source[];
+  chats: { docId: string; messages: ChatMessage[] }[];
+};
+
+export async function exportAll(): Promise<Backup> {
+  const d = await db();
+  return {
+    format: "paper-editor-backup",
+    version: 1,
+    exportedAt: Date.now(),
+    docs: await d.getAll("docs"),
+    sources: await d.getAll("sources"),
+    chats: await d.getAll("chats"),
+  };
+}
+
+/**
+ * Adds a backup's papers to this app. A paper that's already here is kept
+ * unless the backup's copy was saved later. Nothing is deleted.
+ */
+export async function importAll(raw: unknown): Promise<{ added: number; updated: number; kept: number }> {
+  const b = raw as Partial<Backup>;
+  if (!b || b.format !== "paper-editor-backup" || !Array.isArray(b.docs)) {
+    throw new Error("That file isn't a Paper Editor backup.");
+  }
+  const d = await db();
+  const tx = d.transaction(["docs", "sources", "chats"], "readwrite");
+  let added = 0;
+  let updated = 0;
+  let kept = 0;
+  const taken = new Set<string>();
+  for (const doc of b.docs) {
+    if (!doc || typeof doc.id !== "string") continue;
+    const cur = await tx.objectStore("docs").get(doc.id);
+    if (cur && cur.updatedAt >= doc.updatedAt) {
+      kept++;
+      continue;
+    }
+    await tx.objectStore("docs").put(doc);
+    taken.add(doc.id);
+    if (cur) updated++;
+    else added++;
+  }
+  for (const s of b.sources ?? []) {
+    if (s && taken.has(s.docId)) await tx.objectStore("sources").put(s);
+  }
+  for (const c of b.chats ?? []) {
+    if (c && taken.has(c.docId)) await tx.objectStore("chats").put(c);
+  }
+  await tx.done;
+  return { added, updated, kept };
+}
