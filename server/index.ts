@@ -23,8 +23,15 @@ const port = Number(process.env.API_PORT ?? 8787);
 
 const app = new Hono();
 
+const startedAt = Date.now();
 app.get("/api/health", (c) =>
-  c.json<HealthResponse>({ ok: true, mode: mode(), model: `${modelFor("synonym")} + ${modelFor("next")}` }),
+  c.json<HealthResponse>({
+    ok: true,
+    mode: mode(),
+    model: `${modelFor("synonym")} + ${modelFor("next")}`,
+    // For the launcher: which copy this is, so an out-of-date one can be replaced.
+    ...(serveClient ? { app: { pid: process.pid, startedAt } } : {}),
+  }),
 );
 
 // ---- AI settings: the key and the model for each task (localhost only) ----

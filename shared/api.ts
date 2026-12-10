@@ -172,7 +172,13 @@ export type CoverageResponse = {
 export type SetupRequest = { assignment: string };
 export type SetupResponse = { requirements: string[]; wordTarget: number | null };
 
-export type HealthResponse = { ok: true; mode: "live" | "mock"; model: string };
+export type HealthResponse = {
+  ok: true;
+  mode: "live" | "mock";
+  model: string;
+  /** Set when the server also serves the built app (npm start). */
+  app?: { pid: number; startedAt: number };
+};
 
 // ---------------------------------------------------------------- AI settings
 

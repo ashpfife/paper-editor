@@ -74,19 +74,39 @@ function openBrowser(url) {
   spawn(cmd, args, { stdio: "ignore", detached: true }).on("error", () => {}).unref();
 }
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// The app's papers are kept by the browser per address, so STRICT_PORT=1
+// (the desktop shortcut) never moves to another port.
+const strict = process.env.STRICT_PORT === "1";
+const codeTime = newest(["src", "shared", "server", "index.html", "vite.config.ts", "package-lock.json"]);
+
 let port = basePort;
-for (; port < basePort + 20; port++) {
-  const h = await health(port);
+for (; port < basePort + (strict ? 1 : 20); port++) {
+  let h = await health(port);
   if (h === null) break; // free
-  if (h !== "other" && h.ok) {
-    // Ours, from an earlier start: is it serving the app?
-    const page = await fetch(`http://127.0.0.1:${port}/`).then((r) => r.text()).catch(() => "");
-    if (page.includes("<div id=\"root\">") || page.includes("id=root")) {
+  if (h !== "other" && h.ok && h.app) {
+    // Ours, from an earlier start. Up to date: just open it.
+    if (h.app.startedAt >= codeTime) {
       say(`Paper Editor is already running: opening http://localhost:${port}`);
       openBrowser(`http://localhost:${port}`);
       process.exit(0);
     }
+    // Older than the code: stop it and start the new version here.
+    say("Restarting Paper Editor with the newer version…");
+    try {
+      process.kill(h.app.pid);
+    } catch {
+      /* already gone */
+    }
+    for (let i = 0; i < 50 && h !== null; i++) {
+      await sleep(200);
+      h = await health(port);
+    }
+    if (h === null) break;
   }
+}
+if (port >= basePort + (strict ? 1 : 20) || (strict && (await health(port)) !== null)) {
+  fail(`Port ${basePort} is in use by another program. Close it (or restart the computer) and try again.`);
 }
 
 // ---- 4. Start the server, open the browser once it answers.
