@@ -192,6 +192,17 @@ function buildMenu() {
     {
       label: "File",
       submenu: [
+        {
+          label: "Home",
+          // The page handles Ctrl+Shift+H itself; this is the same thing from the menu.
+          accelerator: "CmdOrCtrl+Shift+H",
+          registerAccelerator: false,
+          click: () => {
+            mainWindow?.focus();
+            void mainWindow?.webContents.executeJavaScript('window.dispatchEvent(new Event("paper-editor:home"))');
+          },
+        },
+        { type: "separator" },
         isMac ? { role: "close" } : { role: "quit" },
       ],
     },

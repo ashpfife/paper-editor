@@ -423,6 +423,31 @@ export default function App() {
     [controller, saveNow],
   );
 
+  /** Back to the home screen (desktop app): the paper is saved first. */
+  const goHome = useCallback(async () => {
+    await saveNow();
+    setOverlay(null);
+    setDocs(await store.listDocs());
+    setHome(true);
+  }, [saveNow]);
+  useEffect(() => {
+    if (!IS_DESKTOP) return;
+    const onHome = () => void goHome();
+    // From the app menu (File → Home) and the shortcut.
+    window.addEventListener("paper-editor:home", onHome);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey && e.shiftKey && !e.altKey && e.code === "KeyH") {
+        e.preventDefault();
+        void goHome();
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      window.removeEventListener("paper-editor:home", onHome);
+      window.removeEventListener("keydown", onKey, true);
+    };
+  }, [goHome]);
+
   const createDoc = useCallback(async () => {
     const d = store.newDoc();
     setDocs((all) => upsertDoc(all, d));
@@ -576,19 +601,26 @@ export default function App() {
     return events.length;
   }, []);
 
-  if (home) {
-    return (
+  const homeScreen = home ? (
       <HomeScreen
         docs={docs}
+        onBack={
+          doc
+            ? () => {
+                setHome(false);
+                focusEditor();
+              }
+            : undefined
+        }
         onNew={() => {
           setHome(false);
           void createDoc();
         }}
         onOpen={async (id) => {
-          const d = await store.getDoc(id);
-          if (!d) return;
           setHome(false);
-          await openDoc(d);
+          if (id === doc?.id) return focusEditor();
+          const d = await store.getDoc(id);
+          if (d) await openDoc(d);
         }}
         onRestore={async (file) => {
           try {
@@ -600,9 +632,8 @@ export default function App() {
           }
         }}
       />
-    );
-  }
-  if (!doc) return <Loading />;
+  ) : null;
+  if (!doc) return homeScreen ?? <Loading />;
 
   const nextUp = nextUpOf(doc);
   const target = doc.setup.wordTarget;
@@ -679,6 +710,11 @@ export default function App() {
             {nextUp ? nextUp : <span className="muted">Press {settings.trigger} then {settings.keys.next} for what to write next</span>}
           </span>
           <span className="status-right">
+            {IS_DESKTOP && (
+              <button type="button" className="tag tag-button" title="All your papers (Ctrl+Shift+H)" onClick={() => void goHome()} data-testid="go-home">
+                Home
+              </button>
+            )}
             {aiMode === "mock" && (
               <button
                 type="button"
@@ -840,6 +876,7 @@ export default function App() {
           }}
         />
       )}
+      {homeScreen}
     </div>
   );
 }

@@ -28,12 +28,15 @@ export function HomeScreen({
   onOpen,
   onNew,
   onRestore,
+  onBack,
 }: {
   docs: Doc[];
   onOpen: (id: string) => void;
   onNew: () => void;
   /** Adds the papers in a backup file; resolves to a message. */
   onRestore: (file: File) => Promise<string>;
+  /** Set when a paper is open behind the home screen: Esc goes back to it. */
+  onBack?: () => void;
 }) {
   // Row 0 is "New paper"; start on the most recent paper.
   const [index, setIndex] = useState(docs.length ? 1 : 0);
@@ -72,6 +75,9 @@ export function HomeScreen({
               setIndex(0);
             } else if (e.key === "End") {
               setIndex(count - 1);
+            } else if (e.key === "Escape" && onBack) {
+              e.preventDefault();
+              onBack();
             } else if (e.key === "Enter") {
               e.preventDefault();
               choose(index);
@@ -110,6 +116,12 @@ export function HomeScreen({
         <div className="home-foot">
           <span className="muted">
             <kbd>↑</kbd> <kbd>↓</kbd> move · <kbd>Enter</kbd> open
+            {onBack && (
+              <>
+                {" "}
+                · <kbd>Esc</kbd> back
+              </>
+            )}
           </span>
           <button type="button" className="link-btn" onClick={() => fileRef.current?.click()} data-testid="home-restore">
             Restore from a backup…

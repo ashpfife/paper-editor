@@ -648,3 +648,5 @@ input[type="range"]#page-width { width: 100%; padding: 0; }
 .home-foot .link-btn { background: none; border: none; color: var(--accent); cursor: pointer; font: inherit; padding: 4px 0; }
 .home-foot .link-btn:hover { text-decoration: underline; }
 .home-notice { margin-top: 12px; font-size: 13px; }
+/* Over an open paper (Home button), the home screen covers the whole window. */
+.app .home { position: fixed; inset: 0; z-index: 900; overflow-y: auto; }

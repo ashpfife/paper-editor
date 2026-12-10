@@ -75,6 +75,26 @@ test("desktop app: write, pop out, restart", async () => {
   await expect(win.getByTestId("home-doc")).toHaveClass(/active/);
   await win.getByRole("listbox", { name: "Papers" }).press("Enter");
   await expect(win.getByTestId("editor")).toContainText("Remote work moves the cost");
+  // Home (the bottom bar button, or Ctrl+Shift+H) goes back to the list; Esc returns to the paper.
+  await win.getByTestId("go-home").click();
+  await expect(win.getByTestId("home")).toBeVisible();
+  await expect(win.getByTestId("home-doc")).toContainText("Remote work moves the cost");
+  await win.keyboard.press("Escape");
+  await expect(win.getByTestId("home")).toHaveCount(0);
+  await win.getByTestId("editor").click();
+  await win.keyboard.press("Control+Shift+KeyH");
+  await expect(win.getByTestId("home")).toBeVisible();
+  await win.getByRole("listbox", { name: "Papers" }).press("Enter");
+  await expect(win.getByTestId("home")).toHaveCount(0);
+  await expect(win.getByTestId("editor")).toContainText("Remote work moves the cost");
+  // ...and File → Home in the app menu.
+  await app.evaluate(({ Menu }) => {
+    const file = Menu.getApplicationMenu()!.items.find((i) => i.label === "File")!;
+    file.submenu!.items.find((i) => i.label === "Home")!.click();
+  });
+  await expect(win.getByTestId("home")).toBeVisible();
+  await win.keyboard.press("Escape");
+  await expect(win.getByTestId("home")).toHaveCount(0);
   // ...and the chat, popped out when the app closed, opens in its own window again.
   await expect.poll(() => app.windows().length, { timeout: 10_000 }).toBe(2);
   const again = app.windows().find((w) => w !== win)!;
