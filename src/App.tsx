@@ -1,0 +1,783 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { flushSync } from "react-dom";
+import { EditorContent, useEditor, type Editor } from "@tiptap/react";
+import StarterKit from "@tiptap/starter-kit";
+import { Placeholder } from "@tiptap/extensions";
+import { TextSelection } from "@tiptap/pm/state";
+import type { CommandId, Doc, LogEvent, Settings } from "./types";
+import { CommandController } from "./editor/controller";
+import { commandExtension } from "./editor/commandExtension";
+import { indentExtension, indentsForPaste } from "./editor/indent";
+import { loadView, saveView, stepText, stepZoom, DEFAULT_VIEW, type View } from "./lib/view";
+import { Resizer, ViewControls } from "./components/ViewControls";
+import { copyRichText, downloadFile, fileSafe, toMarkdown } from "./editor/markdown";
+import * as store from "./lib/storage";
+import * as api from "./lib/api";
+import { trimDraft, wordCount } from "../shared/rules";
+import { citeOf } from "../shared/sources";
+import { useSources } from "./lib/useSources";
+import { SourcesOverlay } from "./components/SourcesOverlay";
+import { CommandOverlay } from "./components/CommandOverlay";
+import { SidePanel } from "./components/SidePanel";
+import { SetupScreen, type SetupInput } from "./components/SetupScreen";
+import { DocList } from "./components/DocList";
+import { SettingsOverlay } from "./components/SettingsOverlay";
+import { ChatPanel } from "./components/ChatPanel";
+import { PlanScreen } from "./components/PlanScreen";
+import { paragraphNumberAt, planFor, toParagraphPlan } from "./editor/paragraphs";
+import { useChat } from "./lib/useChat";
+import type { ChatRequest } from "../shared/api";
+
+type Overlay = null | { kind: "setup"; isNew: boolean } | { kind: "documents" } | { kind: "sources" } | { kind: "settings"; focusAi?: boolean } | { kind: "plan" };
+
+const AUTOSAVE_MS = 1000;
+const COVERAGE_DEBOUNCE_MS = 1500;
+
+function titleOf(editor: Editor): string {
+  const first = editor.state.doc.firstChild?.textContent.trim() ?? "";
+  return first ? first.slice(0, 80) : "Untitled";
+}
+
+function nextPointIndex(doc: Doc): number | null {
+  const { points } = doc.setup;
+  if (!points.length) return null;
+  if (!doc.coverage.checkedAt) return 0;
+  return doc.coverage.nextPoint != null && doc.coverage.nextPoint < points.length ? doc.coverage.nextPoint : null;
+}
+
+/** Active direction, else next unaddressed point, else first uncovered requirement. */
+function nextUpOf(doc: Doc): string {
+  if (doc.activeDirection) return doc.activeDirection;
+  const p = nextPointIndex(doc);
+  if (p != null) return `Point ${p + 1}: ${doc.setup.points[p]}`;
+  const req = doc.setup.requirements.find((r) => (doc.coverage.requirements[r.id] ?? "not_started") !== "covered");
+  return req ? req.text : "";
+}
+
+/** The doc list with `d` replaced or added, newest first (the order storage.listDocs uses). */
+function upsertDoc(all: Doc[], d: Doc): Doc[] {
+  return [d, ...all.filter((x) => x.id !== d.id)].sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+export default function App() {
+  const [settings, setSettingsState] = useState<Settings>(() => store.loadSettings());
+  // ---- view: zoom, text size, indents, side widths (this computer only) ----
+  const [view, setViewState] = useState<View>(() => loadView());
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  const setView = useCallback((fn: (v: View) => View) => {
+    const next = fn(viewRef.current);
+    viewRef.current = next;
+    setViewState(next);
+    saveView(next);
+  }, []);
+  const [doc, setDocState] = useState<Doc | null>(null);
+  const [overlay, setOverlay] = useState<Overlay>(null);
+  const [docs, setDocs] = useState<Doc[]>([]);
+  const [words, setWords] = useState(0);
+  /** The paragraph the cursor is in (1-based), for the plan. */
+  const [paragraph, setParagraph] = useState<number | null>(null);
+  const paragraphRef = useRef<number | null>(null);
+  const trackParagraph = useCallback((ed: Editor) => {
+    const n = paragraphNumberAt(ed.state.doc, ed.state.selection.head);
+    paragraphRef.current = n;
+    setParagraph(n);
+  }, []);
+  const [aiMode, setAiMode] = useState<"live" | "mock" | "offline" | null>(null);
+  const [saved, setSaved] = useState(true);
+  const [readingSetup, setReadingSetup] = useState(false);
+
+  const settingsRef = useRef(settings);
+  const docRef = useRef<Doc | null>(null);
+  const editorRef = useRef<Editor | null>(null);
+  const saveTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const coverageTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const coverageCtrl = useRef<AbortController | null>(null);
+  const setupCtrl = useRef<AbortController | null>(null);
+  const overlayRef = useRef<Overlay>(null);
+  overlayRef.current = overlay;
+
+  // Sources are read in the background; held while setup is open so they're
+  // read once, against the thesis about to be saved.
+  const sources = useSources(doc, overlay?.kind === "setup");
+  const sourcesRef = useRef(sources);
+  // Where new papers' source folders go (from the server; null until known).
+  const [folderRoot, setFolderRoot] = useState<string | null>(null);
+  useEffect(() => {
+    if (folderRoot || aiMode === "offline") return;
+    void api.folderRoot().then((r) => r && setFolderRoot(r));
+  }, [aiMode, folderRoot]);
+  /** A folder for this paper under the root, named by when it was started. */
+  const suggestFolder = useCallback(
+    (d: Doc) => (folderRoot ? joinPath(folderRoot, "Paper " + stamp(d.createdAt)) : undefined),
+    [folderRoot],
+  );
+  sourcesRef.current = sources;
+  /** Digests of the open doc's sources, in the order they were added. */
+  const sourceDigests = useCallback(
+    () => sourcesRef.current.getList().flatMap((s) => (s.digest ? [s.digest] : [])),
+    [],
+  );
+
+  // Zoom: Ctrl+= / Ctrl+- / Ctrl+0 and Ctrl+wheel (in place of the browser's
+  // zoom). Text size: Ctrl+Shift+> / Ctrl+Shift+< (as in Word).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const k = e.key;
+      let act: ((v: View) => View) | null = null;
+      if (e.shiftKey && (k === ">" || e.code === "Period")) act = (v) => ({ ...v, textSize: stepText(v.textSize, 1) });
+      else if (e.shiftKey && (k === "<" || e.code === "Comma")) act = (v) => ({ ...v, textSize: stepText(v.textSize, -1) });
+      else if (k === "=" || k === "+" || e.code === "NumpadAdd") act = (v) => ({ ...v, zoom: stepZoom(v.zoom, 1) });
+      else if (k === "-" || k === "_" || e.code === "NumpadSubtract") act = (v) => ({ ...v, zoom: stepZoom(v.zoom, -1) });
+      else if (k === "0" || e.code === "Numpad0") act = (v) => ({ ...v, zoom: 1 });
+      if (!act) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setView(act);
+    };
+    let wheel = 0;
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey) return;
+      e.preventDefault();
+      // Trackpad pinches send many small steps: add them up.
+      wheel += e.deltaY;
+      if (Math.abs(wheel) < 40) return;
+      const dir = wheel < 0 ? 1 : -1;
+      wheel = 0;
+      setView((v) => ({ ...v, zoom: stepZoom(v.zoom, dir) }));
+    };
+    window.addEventListener("keydown", onKey, true);
+    window.addEventListener("wheel", onWheel, { passive: false });
+    return () => {
+      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("wheel", onWheel);
+    };
+  }, [setView]);
+
+  // ---- chat (left side) ----
+  const [chatOpen, setChatOpen] = useState(false);
+  const chatInputRef = useRef<HTMLTextAreaElement>(null);
+  /** When Esc last left the chat: a second Esc right after hides it. */
+  const chatEscAt = useRef(0);
+  /** Everything the chat sees, gathered fresh for each message. */
+  const chatContext = useCallback((): Omit<ChatRequest, "messages"> | null => {
+    const d = docRef.current;
+    const ed = editorRef.current;
+    if (!d) return null;
+    return {
+      setup: {
+        assignment: d.setup.assignment,
+        thesis: d.setup.thesis,
+        points: d.setup.points,
+        requirements: d.setup.requirements.map((r) => r.text),
+      },
+      plan: (d.plan ?? []).map(toParagraphPlan),
+      cursorParagraph: paragraphRef.current ?? undefined,
+      draft: ed && !ed.isDestroyed ? ed.getText({ blockSeparator: "\n\n" }) : "",
+      sources: sourcesRef.current.getList().map((s, i) => ({
+        label: `S${i + 1}`,
+        name: s.name,
+        cite: s.digest ? citeOf(s.digest) : s.name,
+        text: s.text,
+        media: s.media,
+        digest: s.digest,
+      })),
+    };
+  }, []);
+  const chat = useChat(doc?.id ?? null, chatContext);
+  // Esc in the chat goes back to the draft; a second Esc right after hides it.
+  useEffect(() => {
+    if (!chatOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || Date.now() - chatEscAt.current > 700) return;
+      if (document.activeElement === chatInputRef.current) return;
+      chatEscAt.current = 0;
+      setChatOpen(false);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [chatOpen]);
+
+  /** Updates the current doc in the ref (for the editor's callbacks) and in state (for rendering). */
+  const patchDoc = useCallback((fn: (d: Doc) => Doc) => {
+    const cur = docRef.current;
+    if (!cur) return;
+    const next = fn(cur);
+    docRef.current = next;
+    setDocState(next);
+  }, []);
+
+  const saveNow = useCallback(async () => {
+    clearTimeout(saveTimer.current);
+    const d = docRef.current;
+    const ed = editorRef.current;
+    if (!d) return;
+    if (ed && !ed.isDestroyed) {
+      const { anchor, head } = ed.state.selection;
+      d.content = ed.getJSON();
+      d.cursor = { anchor, head };
+      d.title = titleOf(ed);
+    }
+    d.updatedAt = Date.now();
+    const snapshot = { ...d };
+    // The in-memory list is updated before the write, so T d can open at once.
+    setDocs((all) => upsertDoc(all, snapshot));
+    await store.putDoc(snapshot);
+    setSaved(true);
+  }, []);
+
+  const scheduleSave = useCallback(() => {
+    setSaved(false);
+    clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(() => void saveNow(), AUTOSAVE_MS);
+  }, [saveNow]);
+
+  const log = useCallback((e: Omit<LogEvent, "ts" | "docId">) => {
+    const d = docRef.current;
+    if (!d) return;
+    void store.appendLog({ ts: Date.now(), docId: d.id, ...e });
+  }, []);
+
+  // ---- coverage (background, after paragraph breaks) ----
+  const refreshCoverage = useCallback(async () => {
+    const d = docRef.current;
+    const ed = editorRef.current;
+    if (!d || !ed || ed.isDestroyed) return;
+    if (!d.setup.requirements.length && !d.setup.points.length) return;
+    const docId = d.id;
+    coverageCtrl.current?.abort();
+    const ctrl = new AbortController();
+    coverageCtrl.current = ctrl;
+    const r = await api.coverage(
+      {
+        requirements: d.setup.requirements,
+        skeleton: { thesis: d.setup.thesis, points: d.setup.points },
+        sources: sourceDigests().map((s, i) => ({ label: `S${i + 1}`, cite: citeOf(s), title: s.title })),
+        draft: trimDraft(ed.getText({ blockSeparator: "\n\n" })),
+      },
+      ctrl.signal,
+    );
+    if (!r.ok || docRef.current?.id !== docId) return;
+    const valid = new Set(d.setup.requirements.map((x) => x.id));
+    patchDoc((cur) => ({
+      ...cur,
+      coverage: {
+        requirements: Object.fromEntries(r.data.requirements.filter((x) => valid.has(x.id)).map((x) => [x.id, x.status])),
+        currentPoint: r.data.currentPoint,
+        nextPoint: r.data.nextPoint,
+        checkedAt: Date.now(),
+      },
+    }));
+    scheduleSave();
+  }, [patchDoc, scheduleSave, sourceDigests]);
+
+  // ---- command controller (one for the app's lifetime) ----
+  const controller = useMemo(
+    () =>
+      new CommandController({
+        getSettings: () => settingsRef.current,
+        getDocContext: () => {
+          const d = docRef.current!;
+          const p = nextPointIndex(d);
+          return {
+            docId: d.id,
+            setup: d.setup,
+            coverage: d.coverage,
+            activeDirection: d.activeDirection,
+            nextPointText: p != null ? d.setup.points[p] : null,
+            sources: sourceDigests(),
+            // The outline point being written, else the next one.
+            focusPoint: d.coverage.currentPoint ?? p,
+            paragraphPlan: planFor(d.plan, paragraphRef.current),
+          };
+        },
+        onUtility: (cmd: CommandId) => utilityRef.current(cmd),
+        onDirection: (text) => {
+          patchDoc((d) => ({ ...d, activeDirection: text }));
+          scheduleSave();
+        },
+        onParagraphBreak: () => {
+          if (docRef.current?.activeDirection) {
+            patchDoc((d) => ({ ...d, activeDirection: null }));
+            scheduleSave();
+          }
+          clearTimeout(coverageTimer.current);
+          coverageTimer.current = setTimeout(() => void refreshCoverage(), COVERAGE_DEBOUNCE_MS);
+        },
+        log,
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+
+  // ---- the editor; recreated per document so undo history never crosses docs ----
+  const editor = useEditor(
+    {
+      extensions: [
+        StarterKit.configure({
+          blockquote: false,
+          bulletList: false,
+          orderedList: false,
+          listItem: false,
+          listKeymap: false,
+          code: false,
+          codeBlock: false,
+          horizontalRule: false,
+          link: false,
+          strike: false,
+          underline: false,
+          heading: { levels: [1, 2, 3] },
+        }),
+        Placeholder.configure({ placeholder: `Start writing. Press ${settingsRef.current.trigger} for commands.` }),
+        commandExtension(controller),
+        indentExtension(() => viewRef.current.indentAll),
+      ],
+      content: (doc?.content as object | null) ?? "",
+      autofocus: false,
+      editorProps: { attributes: { class: "prose", spellcheck: "true", "data-testid": "editor" } },
+      onCreate: ({ editor: ed }) => {
+        editorRef.current = ed;
+        setWords(wordCount(ed.getText({ blockSeparator: "\n\n" })));
+        const cur = docRef.current?.cursor;
+        if (cur) {
+          try {
+            const max = ed.state.doc.content.size;
+            const sel = TextSelection.create(ed.state.doc, Math.min(cur.anchor, max), Math.min(cur.head, max));
+            ed.view.dispatch(ed.state.tr.setSelection(sel).setMeta("addToHistory", false));
+          } catch {
+            /* stale cursor: leave it at the start */
+          }
+        }
+        if (!overlayRef.current) ed.commands.focus(null, { scrollIntoView: true });
+        trackParagraph(ed);
+      },
+      onUpdate: ({ editor: ed }) => {
+        setWords(wordCount(ed.getText({ blockSeparator: "\n\n" })));
+        trackParagraph(ed);
+        scheduleSave();
+      },
+      onSelectionUpdate: ({ editor: ed }) => {
+        trackParagraph(ed);
+        const d = docRef.current;
+        if (d) d.cursor = { anchor: ed.state.selection.anchor, head: ed.state.selection.head };
+      },
+    },
+    [doc?.id],
+  );
+
+  useEffect(() => {
+    editorRef.current = editor;
+    if (import.meta.env.DEV) (window as unknown as { __paper: unknown }).__paper = { editor };
+  }, [editor]);
+
+  const focusEditor = useCallback(() => {
+    // Back to the editor with the cursor where it was.
+    requestAnimationFrame(() => editorRef.current?.commands.focus(null, { scrollIntoView: false }));
+  }, []);
+
+  const closeOverlay = useCallback(() => {
+    setOverlay(null);
+    focusEditor();
+  }, [focusEditor]);
+
+  // ---- documents ----
+  const openDoc = useCallback(
+    async (d: Doc, showSetup = false) => {
+      controller.reset();
+      coverageCtrl.current?.abort();
+      setupCtrl.current?.abort();
+      setReadingSetup(false);
+      clearTimeout(coverageTimer.current);
+      if (docRef.current && docRef.current.id !== d.id) await saveNow();
+      docRef.current = d;
+      store.setLastDocId(d.id);
+      setDocState(d);
+      setOverlay(showSetup ? { kind: "setup", isNew: true } : null);
+    },
+    [controller, saveNow],
+  );
+
+  const createDoc = useCallback(async () => {
+    const d = store.newDoc();
+    setDocs((all) => upsertDoc(all, d));
+    await store.putDoc(d);
+    await openDoc(d, true);
+  }, [openDoc]);
+
+  // First load: reopen the last doc, or start a new one with setup.
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const last = store.getLastDocId();
+      const all = await store.listDocs();
+      if (cancelled) return;
+      setDocs(all);
+      const found = (last && all.find((d) => d.id === last)) || all[0];
+      if (found) await openDoc(found);
+      else await createDoc();
+    })();
+    // Keep checking: the API server may start after the client, or restart.
+    const check = () => void api.health().then((h) => !cancelled && setAiMode(h ? h.mode : "offline"));
+    check();
+    const healthTimer = setInterval(check, 10_000);
+    return () => {
+      cancelled = true;
+      clearInterval(healthTimer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Flush on leave.
+  useEffect(() => {
+    const flush = () => void saveNow();
+    const onVis = () => document.visibilityState === "hidden" && flush();
+    window.addEventListener("pagehide", flush);
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, [saveNow]);
+
+  // ---- setup ----
+  const submitSetup = useCallback(
+    (s: SetupInput) => {
+      const cur = docRef.current;
+      if (!cur) return;
+      const assignmentChanged = s.assignment !== cur.setup.assignment;
+      const { sourceFolder, ...fields } = s;
+      patchDoc((d) => ({
+        ...d,
+        sourceFolder: sourceFolder || undefined,
+        setup: {
+          ...d.setup,
+          ...fields,
+          requirements: assignmentChanged ? [] : d.setup.requirements,
+          wordTarget: assignmentChanged ? undefined : d.setup.wordTarget,
+        },
+        coverage: assignmentChanged ? { ...d.coverage, requirements: {} } : d.coverage,
+      }));
+      closeOverlay();
+      void saveNow();
+
+      if (assignmentChanged && s.assignment) {
+        setupCtrl.current?.abort();
+        const ctrl = new AbortController();
+        setupCtrl.current = ctrl;
+        const docId = cur.id;
+        setReadingSetup(true);
+        void api.setup({ assignment: s.assignment }, ctrl.signal).then((r) => {
+          if (setupCtrl.current === ctrl) setReadingSetup(false);
+          if (!r.ok || docRef.current?.id !== docId) return;
+          patchDoc((d) => ({
+            ...d,
+            setup: {
+              ...d.setup,
+              requirements: r.data.requirements.slice(0, 8).map((text, i) => ({ id: `r${i + 1}`, text })),
+              wordTarget: r.data.wordTarget ?? undefined,
+            },
+            coverage: { ...d.coverage, requirements: {} },
+          }));
+          void saveNow().then(() => {
+            // If there's already a draft, check it against the new list.
+            if (editorRef.current && wordCount(editorRef.current.getText()) > 0) void refreshCoverage();
+          });
+        });
+      }
+    },
+    [closeOverlay, patchDoc, refreshCoverage, saveNow],
+  );
+
+  // ---- settings ----
+  const setSettings = useCallback((s: Settings) => {
+    settingsRef.current = s;
+    setSettingsState(s);
+    store.saveSettings(s);
+  }, []);
+
+  // ---- utility commands ----
+  const utilityRef = useRef<(cmd: CommandId) => void>(() => {});
+  // Overlays open synchronously (flushSync, and the focus trap moves focus in a
+  // layout effect), so a key pressed right after the command lands in the
+  // overlay and never in the document.
+  utilityRef.current = (cmd: CommandId) => {
+    switch (cmd) {
+      case "panel":
+        setSettings({ ...settingsRef.current, panelOpen: !settingsRef.current.panelOpen });
+        break;
+      case "documents":
+        flushSync(() => {
+          void saveNow(); // updates the in-memory list before its first await
+          setOverlay({ kind: "documents" });
+        });
+        break;
+      case "sources":
+        flushSync(() => setOverlay({ kind: "sources" }));
+        break;
+      case "plan":
+        flushSync(() => setOverlay({ kind: "plan" }));
+        break;
+      case "chat":
+        // Opens the chat (if hidden) and moves the cursor into it.
+        flushSync(() => setChatOpen(true));
+        chatInputRef.current?.focus();
+        break;
+      case "setup":
+        flushSync(() => setOverlay({ kind: "setup", isNew: false }));
+        break;
+      case "settings":
+        flushSync(() => setOverlay({ kind: "settings" }));
+        break;
+    }
+  };
+
+  // ---- output ----
+  const copyRich = useCallback(async () => {
+    const ed = editorRef.current;
+    if (!ed) return false;
+    return copyRichText(indentsForPaste(ed.getHTML(), viewRef.current.indentAll),ed.getText({ blockSeparator: "\n\n" }));
+  }, []);
+  const downloadMarkdown = useCallback(() => {
+    const ed = editorRef.current;
+    if (!ed) return;
+    downloadFile(`${fileSafe(titleOf(ed))}.md`, toMarkdown(ed.getJSON()), "text/markdown");
+  }, []);
+  const exportLog = useCallback(async () => {
+    const events = await store.readLog();
+    downloadFile(`usage-log-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(events, null, 2), "application/json");
+    return events.length;
+  }, []);
+
+  if (!doc) return <Loading />;
+
+  const nextUp = nextUpOf(doc);
+  const target = doc.setup.wordTarget;
+
+  return (
+    <div
+      className={`app ${settings.panelOpen ? "with-panel" : ""}${view.indentAll ? " indent-all" : ""}`}
+      data-ai={aiMode ?? ""}
+      style={
+        {
+          "--zoom": view.zoom,
+          "--text-size": `${view.textSize}px`,
+          "--chat-w": `${view.chatWidth}px`,
+          "--panel-w": `${view.panelWidth}px`,
+        } as CSSProperties
+      }
+    >
+      {chatOpen && (
+        <ChatPanel
+          ref={chatInputRef}
+          chat={chat}
+          contextLine={chatContextLine(doc, sources.list.length, words)}
+          onBack={() => {
+            if (Date.now() - chatEscAt.current < 700) {
+              chatEscAt.current = 0;
+              setChatOpen(false);
+            } else {
+              chatEscAt.current = Date.now();
+            }
+            focusEditor();
+          }}
+        />
+      )}
+      {chatOpen && (
+        <Resizer
+          side="chat"
+          label="Chat width"
+          width={view.chatWidth}
+          other={settings.panelOpen ? view.panelWidth : 0}
+          defaultWidth={DEFAULT_VIEW.chatWidth}
+          onChange={(w) => setView((v) => ({ ...v, chatWidth: w }))}
+        />
+      )}
+      <main className="main" aria-hidden={overlay ? true : undefined}>
+        <div className="column">
+          <EditorContent editor={editor} className="editor" />
+        </div>
+        <footer className="status" data-testid="status">
+          <span className="status-next" data-testid="status-next" title={nextUp}>
+            {doc.activeDirection ? <span className="tag">direction</span> : null}
+            {nextUp ? nextUp : <span className="muted">Press {settings.trigger} then {settings.keys.next} for what to write next</span>}
+          </span>
+          <span className="status-right">
+            {aiMode === "mock" && (
+              <button
+                type="button"
+                className="tag warn tag-button"
+                title="No API key yet, so the AI gives canned sample answers. Click to add your key."
+                onClick={() => setOverlay({ kind: "settings", focusAi: true })}
+                data-testid="demo-ai"
+              >
+                demo AI · add key
+              </button>
+            )}
+            {aiMode === "offline" && <span className="tag warn">server offline</span>}
+            <ViewControls view={view} onChange={setView} />
+            <span className={`save ${saved ? "" : "dirty"}`} aria-label={saved ? "Saved" : "Saving"} />
+            <span data-testid="status-words">
+              {words.toLocaleString()}
+              {target ? ` / ${target.toLocaleString()}` : ""} words
+            </span>
+          </span>
+        </footer>
+      </main>
+
+      {settings.panelOpen && (
+        <Resizer
+          side="panel"
+          label="Side panel width"
+          width={view.panelWidth}
+          other={chatOpen ? view.chatWidth : 0}
+          defaultWidth={DEFAULT_VIEW.panelWidth}
+          onChange={(w) => setView((v) => ({ ...v, panelWidth: w }))}
+        />
+      )}
+      {settings.panelOpen && (
+        <SidePanel
+          doc={doc}
+          nextUp={nextUp}
+          words={words}
+          reading={readingSetup}
+          sources={sources.list}
+          trigger={settings.trigger}
+          sourcesKey={settings.keys.sources}
+          planKey={settings.keys.plan}
+          paragraph={paragraph}
+          planNow={planFor(doc.plan, paragraph)}
+          onRelease={focusEditor}
+        />
+      )}
+
+      <CommandOverlay controller={controller} settings={settings} />
+
+      {overlay?.kind === "setup" && (
+        <SetupScreen
+          key={doc.id}
+          doc={doc}
+          isNew={overlay.isNew}
+          sourceNames={sources.list.map((s) => s.name)}
+          opening={sources.opening}
+          suggestedFolder={suggestFolder(doc)}
+          onAddFiles={sources.addFiles}
+          onSubmit={submitSetup}
+          onClose={closeOverlay}
+        />
+      )}
+      {overlay?.kind === "plan" && (
+        <PlanScreen
+          plan={doc.plan ?? []}
+          outline={doc.setup.points}
+          startAt={paragraph}
+          onSave={(plan) => {
+            patchDoc((d) => ({ ...d, plan }));
+            void saveNow();
+            closeOverlay();
+          }}
+        />
+      )}
+      {overlay?.kind === "sources" && (
+        <SourcesOverlay
+          sources={sources.list}
+          points={doc.setup.points}
+          opening={sources.opening}
+          folder={doc.sourceFolder}
+          folderError={sources.folderError}
+          onFolder={async () => {
+            let dir = docRef.current?.sourceFolder;
+            if (!dir) {
+              dir = suggestFolder(doc);
+              if (!dir) return;
+              const chosen = dir;
+              patchDoc((d) => ({ ...d, sourceFolder: chosen }));
+              await saveNow();
+            }
+            await api.openFolder(dir);
+          }}
+          onAddFiles={sources.addFiles}
+          onAddText={sources.addText}
+          onRemove={(id) => void sources.remove(id)}
+          onRetry={sources.retry}
+          onClose={closeOverlay}
+        />
+      )}
+      {overlay?.kind === "documents" && (
+        <DocList
+          docs={docs}
+          currentId={doc.id}
+          onClose={closeOverlay}
+          onNew={() => void createDoc()}
+          onOpen={async (id) => {
+            if (id === doc.id) return closeOverlay();
+            const d = await store.getDoc(id);
+            if (d) await openDoc(d);
+          }}
+        />
+      )}
+      {overlay?.kind === "settings" && (
+        <SettingsOverlay
+          settings={settings}
+          onChange={setSettings}
+          view={view}
+          onView={setView}
+          focusAi={overlay.focusAi}
+          onAiChanged={() => void api.health().then((h) => setAiMode(h ? h.mode : "offline"))}
+          onClose={closeOverlay}
+          onCopy={copyRich}
+          onMarkdown={downloadMarkdown}
+          onExportLog={exportLog}
+        />
+      )}
+    </div>
+  );
+}
+
+function joinPath(root: string, name: string): string {
+  const sep = root.includes("\\") ? "\\" : "/";
+  return root.replace(/[\\/]+$/, "") + sep + name;
+}
+
+/** e.g. 2026-12-07 1430 */
+function stamp(ms: number): string {
+  const d = new Date(ms);
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}${p(d.getMinutes())}`;
+}
+
+/** What the chat can see, in one line. */
+function chatContextLine(d: Doc, sourceCount: number, words: number): string {
+  const parts = [
+    d.setup.thesis.trim() ? "your thesis" : "no thesis yet",
+    `${sourceCount} source${sourceCount === 1 ? "" : "s"}`,
+    `${words.toLocaleString()}-word draft`,
+  ];
+  return "Sees " + parts.join(", ");
+}
+
+/** Blank while the papers load; explains itself if another tab is in the way. */
+function Loading() {
+  const [blocked, setBlocked] = useState(store.dbBlocked.value);
+  useEffect(() => {
+    const on = () => setBlocked(true);
+    store.dbBlocked.listeners.add(on);
+    // A sleeping background tab never even gets the "please close" request,
+    // so no blocked event comes: if loading takes this long, say why it might.
+    const slow = setTimeout(on, 4000);
+    return () => {
+      clearTimeout(slow);
+      store.dbBlocked.listeners.delete(on);
+    };
+  }, []);
+  return (
+    <div className="loading">
+      {blocked && (
+        <p className="loading-blocked" role="alert" data-testid="db-blocked">
+          Paper Editor is open in another tab that's holding your papers. Close that tab (or reload it), and this one
+          will open.
+        </p>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,10 @@
+node_modules
+dist
+.env
+test-results
+playwright-report
+.env.*
+!.env.example
+.claude/settings.local.json
+.paper-editor/
+*.log
