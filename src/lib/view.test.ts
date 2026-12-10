@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_VIEW, fitWidth, MAIN_MIN, normalizeView, stepText, stepZoom } from "./view";
+import { DEFAULT_VIEW, dragPage, fitWidth, MAIN_MIN, normalizeView, stepText, stepZoom } from "./view";
 import { nextIndent } from "../editor/indent";
 
 describe("view", () => {
@@ -24,8 +24,16 @@ describe("view", () => {
       textSize: DEFAULT_VIEW.textSize,
       chatWidth: 260,
       panelWidth: 600,
+      pageWidth: DEFAULT_VIEW.pageWidth,
       indentAll: true,
     });
+  });
+
+  it("drags the page edges symmetrically, scaled by zoom", () => {
+    expect(dragPage(665, 50, "right", 1)).toBe(765);
+    expect(dragPage(665, 50, "left", 1)).toBe(565);
+    expect(dragPage(665, 50, "right", 2)).toBe(715);
+    expect(dragPage(665, -1000, "right", 1)).toBe(320);
   });
 
   it("leaves the page its room when a side is dragged wide", () => {

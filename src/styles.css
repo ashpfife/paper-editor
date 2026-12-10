@@ -546,3 +546,64 @@ body.resizing * { cursor: col-resize !important; }
 .pop-btn:hover { color: var(--accent); border-color: var(--accent); }
 .panel { position: relative; }
 .panel-pop { position: absolute; top: 10px; right: 12px; }
+
+/* ---------- page margins: drag the edges of the text ---------- */
+.editor { max-width: none; }
+.page { position: relative; max-width: calc(var(--page-w, 665px) * var(--zoom, 1)); margin: 0 auto; }
+.page-edge {
+  position: absolute;
+  top: -24px;
+  bottom: 0;
+  width: 14px;
+  cursor: ew-resize;
+  touch-action: none;
+  outline: none;
+}
+.page-edge-left { left: -30px; }
+.page-edge-right { right: -30px; }
+.page-edge::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 6px;
+  width: 2px;
+  border-radius: 1px;
+  background: transparent;
+  transition: background 0.15s;
+}
+.page-edge:hover::after, body.resizing .page-edge::after { background: var(--accent-soft); }
+.page-edge:hover::after { background: color-mix(in srgb, var(--accent) 45%, transparent); }
+.page-edge-size {
+  position: absolute;
+  top: 0;
+  left: 14px;
+  font: 11px var(--sans);
+  color: var(--accent);
+  background: var(--paper);
+  padding: 1px 5px;
+  border-radius: 4px;
+  white-space: nowrap;
+}
+input[type="range"]#page-width { width: 100%; padding: 0; }
+
+/* ---------- scroll bars: hidden; a frosted thumb shows while scrolling (lib/overlayScroll.ts) ---------- */
+* { scrollbar-width: none; }
+*::-webkit-scrollbar { display: none; width: 0; height: 0; }
+.column { overflow-x: hidden; }
+.ovs-thumb {
+  position: fixed;
+  z-index: 2147483000;
+  width: 7px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--ink) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--paper) 35%, transparent);
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.12);
+  -webkit-backdrop-filter: blur(6px) saturate(1.3);
+  backdrop-filter: blur(6px) saturate(1.3);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.35s ease, width 0.15s ease, background 0.15s ease;
+}
+.ovs-thumb.on { opacity: 1; pointer-events: auto; transition-duration: 0.12s; }
+.ovs-thumb:hover, .ovs-thumb.drag { width: 10px; background: color-mix(in srgb, var(--ink) 24%, transparent); }

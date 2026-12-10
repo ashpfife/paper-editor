@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { COMMANDS, defaultSettings, validateSettings } from "../commands/registry";
 import type { CommandId, Settings } from "../types";
-import { DEFAULT_VIEW, zoomLabel, type View } from "../lib/view";
+import { DEFAULT_VIEW, PAGE_MAX, PAGE_MIN, zoomLabel, type View } from "../lib/view";
 import { useFocusTrap } from "./useFocusTrap";
 import { AiSettingsSection } from "./AiSettingsSection";
 
@@ -99,6 +99,22 @@ export function SettingsOverlay({
             />
             Indent the first line of every paragraph
           </label>
+          <label htmlFor="page-width">
+            Page width <span className="muted">— {view.pageWidth}px of text; the margins are the rest</span>
+          </label>
+          <input
+            id="page-width"
+            type="range"
+            min={PAGE_MIN}
+            max={PAGE_MAX}
+            step={10}
+            value={view.pageWidth}
+            onChange={(e) => onView((v) => ({ ...v, pageWidth: Number(e.target.value) }))}
+            data-testid="page-width"
+          />
+          <p className="muted">
+            Or drag the left or right edge of the text on the page (double-click an edge to reset).
+          </p>
           <p className="muted">
             Tab indents the paragraph the cursor is in (first line, then the whole paragraph); Shift+Tab takes it back out.
             Indents carry over when you copy as rich text.
@@ -114,7 +130,7 @@ export function SettingsOverlay({
               onClick={() => onView((v) => ({ ...DEFAULT_VIEW, indentAll: v.indentAll }))}
               data-testid="reset-view"
             >
-              Reset zoom, text size and widths
+              Reset zoom, text size, page width and side widths
             </button>
           </div>
         </section>

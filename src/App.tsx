@@ -9,7 +9,7 @@ import { CommandController } from "./editor/controller";
 import { commandExtension } from "./editor/commandExtension";
 import { indentExtension, indentsForPaste } from "./editor/indent";
 import { loadView, saveView, stepText, stepZoom, DEFAULT_VIEW, type View } from "./lib/view";
-import { Resizer, ViewControls } from "./components/ViewControls";
+import { PageEdge, Resizer, ViewControls } from "./components/ViewControls";
 import { PopOut, type PopName } from "./components/PopOut";
 import { copyRichText, downloadFile, fileSafe, toMarkdown } from "./editor/markdown";
 import * as store from "./lib/storage";
@@ -568,6 +568,7 @@ export default function App() {
         {
           "--zoom": view.zoom,
           "--text-size": `${view.textSize}px`,
+          "--page-w": `${view.pageWidth}px`,
           "--chat-w": `${view.chatWidth}px`,
           "--panel-w": `${view.panelWidth}px`,
         } as CSSProperties
@@ -619,7 +620,11 @@ export default function App() {
       )}
       <main className="main" aria-hidden={overlay ? true : undefined}>
         <div className="column">
-          <EditorContent editor={editor} className="editor" />
+          <div className="page">
+            <EditorContent editor={editor} className="editor" />
+            <PageEdge side="left" view={view} onChange={setView} />
+            <PageEdge side="right" view={view} onChange={setView} />
+          </div>
         </div>
         <footer className="status" data-testid="status">
           <span className="status-next" data-testid="status-next" title={nextUp}>

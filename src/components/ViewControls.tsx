@@ -1,5 +1,5 @@
 import { useRef, type MouseEvent } from "react";
-import { DEFAULT_VIEW, fitWidth, stepText, stepZoom, zoomLabel, type View } from "../lib/view";
+import { DEFAULT_VIEW, PAGE_MAX, PAGE_MIN, dragPage, fitWidth, stepText, stepZoom, zoomLabel, type View } from "../lib/view";
 
 // Buttons that keep the cursor in the draft: a click doesn't take focus.
 const keepFocus = (e: MouseEvent) => e.preventDefault();
@@ -143,5 +143,66 @@ export function Resizer({
         e.preventDefault();
       }}
     />
+  );
+}
+
+/**
+ * The left or right edge of the page's text. Drag it to make the margins
+ * narrower or wider (both sides move together, so the page stays centred);
+ * arrow keys when focused; double-click puts it back.
+ */
+export function PageEdge({
+  side,
+  view,
+  onChange,
+}: {
+  side: "left" | "right";
+  view: View;
+  onChange: (fn: (v: View) => View) => void;
+}) {
+  const drag = useRef<{ x: number; w: number } | null>(null);
+  const set = (w: number) => onChange((v) => ({ ...v, pageWidth: w }));
+  const end = (el: HTMLElement) => {
+    drag.current = null;
+    el.ownerDocument.body.classList.remove("resizing");
+  };
+  return (
+    <div
+      className={`page-edge page-edge-${side}`}
+      role="separator"
+      aria-orientation="vertical"
+      aria-label={`Page ${side} margin`}
+      aria-valuenow={view.pageWidth}
+      aria-valuemin={PAGE_MIN}
+      aria-valuemax={PAGE_MAX}
+      tabIndex={-1}
+      title="Drag to change the margins · double-click to reset"
+      data-testid={`page-edge-${side}`}
+      onPointerDown={(e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        e.currentTarget.setPointerCapture(e.pointerId);
+        drag.current = { x: e.clientX, w: view.pageWidth };
+        e.currentTarget.ownerDocument.body.classList.add("resizing");
+      }}
+      onPointerMove={(e) => {
+        const d = drag.current;
+        if (d) set(dragPage(d.w, e.clientX - d.x, side, view.zoom));
+      }}
+      onPointerUp={(e) => end(e.currentTarget)}
+      onLostPointerCapture={(e) => end(e.currentTarget)}
+      onDoubleClick={() => set(DEFAULT_VIEW.pageWidth)}
+      onKeyDown={(e) => {
+        const step = e.shiftKey ? 80 : 20;
+        const out = side === "right" ? "ArrowRight" : "ArrowLeft";
+        const inn = side === "right" ? "ArrowLeft" : "ArrowRight";
+        if (e.key === out) set(Math.min(PAGE_MAX, view.pageWidth + step));
+        else if (e.key === inn) set(Math.max(PAGE_MIN, view.pageWidth - step));
+        else return;
+        e.preventDefault();
+      }}
+    >
+      {drag.current && side === "right" && <span className="page-edge-size">{view.pageWidth}px</span>}
+    </div>
   );
 }

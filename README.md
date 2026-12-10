@@ -155,6 +155,8 @@ cancels it. One Ctrl+Z undoes a replacement.
 | `Ctrl+=` / `Ctrl+-` / `Ctrl+0` (or Ctrl+wheel) | Zoom the page, 50%–200%: text and page width together. Also the `− 100% +` buttons in the status bar (click the number for 100%) |
 | `Ctrl+Shift+>` / `Ctrl+Shift+<` | Text size, 13–32 px, keeping the page width (more or fewer words per line). Also the `A 19px A` buttons (click the number to reset) |
 | `Tab` / `Shift+Tab` | Indent the paragraph the cursor is in (or every paragraph you've highlighted): first Tab indents the first line, more Tabs move the whole paragraph in (up to 4 steps). Shift+Tab takes it back out; Ctrl+Z undoes one step |
+| Drag the left or right edge of the text | Change the page's margins: both sides move together, so the text stays centred (320–1600 px of text). A faint line shows the edge when you point at it; double-click it to reset. Also Settings → Page → Page width |
+| Scrolling | No scroll bars in the way: a thin, see-through, frosted bar appears only while you scroll, then fades. Point at the right edge of anything that scrolls to bring it up and drag it |
 | **Pop out ⧉** (top of the chat or side panel) | Opens it in its own window: put it anywhere, on another monitor, at any size. It stays live (the panel follows your cursor, replies stream in), and `T c` brings the chat window forward with the cursor in it. **Dock** or closing that window puts it back beside the page. Each window opens where you last left it. If nothing opens, allow pop-ups for the app's address in your browser |
 | Drag the edge of the chat or side panel | Make it wider or narrower (the page always keeps about 340 px). Or Tab to the edge and use ←/→ (Shift for bigger steps); double-click or Enter puts it back |
 

@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { installOverlayScrollbars } from "../lib/overlayScroll";
 
 /**
  * Shows its children in a separate browser window, which the writer can move
@@ -92,6 +93,7 @@ export function PopOut({
     doc.body.append(root);
     setContainer(root);
     onWindowRef.current?.(w);
+    const uninstallScroll = installOverlayScrollbars(doc);
 
     const save = () => {
       if (w.closed) return;
@@ -114,6 +116,7 @@ export function PopOut({
     return () => {
       save();
       clearInterval(timer);
+      uninstallScroll();
       w.removeEventListener("resize", save);
       w.removeEventListener("pagehide", onHide);
       window.removeEventListener("pagehide", onMainHide);

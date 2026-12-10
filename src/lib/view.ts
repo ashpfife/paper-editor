@@ -9,6 +9,8 @@ export type View = {
   textSize: number;
   /** Indent the first line of every paragraph (as most papers want). */
   indentAll: boolean;
+  /** Width of the page's text at 100% zoom, in px: the margins are what's left either side. */
+  pageWidth: number;
   /** Width of the chat on the left, in px. */
   chatWidth: number;
   /** Width of the side panel on the right, in px. */
@@ -18,6 +20,8 @@ export type View = {
 export const ZOOM_STEPS = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2] as const;
 export const TEXT_MIN = 13;
 export const TEXT_MAX = 32;
+export const PAGE_MIN = 320;
+export const PAGE_MAX = 1600;
 export const CHAT_MIN = 260;
 export const CHAT_MAX = 760;
 export const PANEL_MIN = 200;
@@ -25,7 +29,7 @@ export const PANEL_MAX = 600;
 /** The page keeps at least this much room between the two sides. */
 export const MAIN_MIN = 340;
 
-export const DEFAULT_VIEW: View = { zoom: 1, textSize: 19, indentAll: false, chatWidth: 360, panelWidth: 280 };
+export const DEFAULT_VIEW: View = { zoom: 1, textSize: 19, indentAll: false, pageWidth: 665, chatWidth: 360, panelWidth: 280 };
 
 const KEY = "paper-editor.view";
 
@@ -39,6 +43,7 @@ export function normalizeView(v: unknown): View {
     zoom: clamp(num(o.zoom, d.zoom), ZOOM_STEPS[0], ZOOM_STEPS[ZOOM_STEPS.length - 1]),
     textSize: Math.round(clamp(num(o.textSize, d.textSize), TEXT_MIN, TEXT_MAX)),
     indentAll: typeof o.indentAll === "boolean" ? o.indentAll : d.indentAll,
+    pageWidth: Math.round(clamp(num(o.pageWidth, d.pageWidth), PAGE_MIN, PAGE_MAX)),
     chatWidth: Math.round(clamp(num(o.chatWidth, d.chatWidth), CHAT_MIN, CHAT_MAX)),
     panelWidth: Math.round(clamp(num(o.panelWidth, d.panelWidth), PANEL_MIN, PANEL_MAX)),
   };
@@ -82,3 +87,9 @@ export function fitWidth(side: "chat" | "panel", want: number, windowWidth: numb
 }
 
 export const zoomLabel = (z: number) => `${Math.round(z * 100)}%`;
+
+/** Page width after dragging one of its edges by dx screen px (both margins move together). */
+export function dragPage(startWidth: number, dx: number, side: "left" | "right", zoom: number): number {
+  const grow = side === "right" ? dx : -dx;
+  return Math.round(clamp(startWidth + (2 * grow) / zoom, PAGE_MIN, PAGE_MAX));
+}
