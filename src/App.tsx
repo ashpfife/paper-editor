@@ -22,6 +22,7 @@ import { CommandOverlay } from "./components/CommandOverlay";
 import { SidePanel } from "./components/SidePanel";
 import { SetupScreen, type SetupInput } from "./components/SetupScreen";
 import { DocList } from "./components/DocList";
+import { HomeScreen } from "./components/HomeScreen";
 import { SettingsOverlay } from "./components/SettingsOverlay";
 import { ChatPanel } from "./components/ChatPanel";
 import { PlanScreen } from "./components/PlanScreen";
@@ -85,6 +86,8 @@ export default function App() {
     saveView(next);
   }, []);
   const [doc, setDocState] = useState<Doc | null>(null);
+  /** The desktop app starts on the home screen (a list of papers) when there are any. */
+  const [home, setHome] = useState(false);
   const [overlay, setOverlay] = useState<Overlay>(null);
   const [docs, setDocs] = useState<Doc[]>([]);
   const [words, setWords] = useState(0);
@@ -436,7 +439,8 @@ export default function App() {
       if (cancelled) return;
       setDocs(all);
       const found = (last && all.find((d) => d.id === last)) || all[0];
-      if (found) await openDoc(found);
+      if (IS_DESKTOP && all.length) setHome(true);
+      else if (found) await openDoc(found);
       else await createDoc();
     })();
     // Keep checking: the API server may start after the client, or restart.
@@ -572,6 +576,32 @@ export default function App() {
     return events.length;
   }, []);
 
+  if (home) {
+    return (
+      <HomeScreen
+        docs={docs}
+        onNew={() => {
+          setHome(false);
+          void createDoc();
+        }}
+        onOpen={async (id) => {
+          const d = await store.getDoc(id);
+          if (!d) return;
+          setHome(false);
+          await openDoc(d);
+        }}
+        onRestore={async (file) => {
+          try {
+            const r = await store.importAll(JSON.parse(await file.text()));
+            setDocs(await store.listDocs());
+            return `Restored: ${r.added} added${r.updated ? `, ${r.updated} updated` : ""}${r.kept ? `, ${r.kept} already here (kept)` : ""}.`;
+          } catch (err) {
+            return err instanceof SyntaxError ? "That file isn't a Paper Editor backup." : String((err as Error).message ?? err);
+          }
+        }}
+      />
+    );
+  }
   if (!doc) return <Loading />;
 
   const nextUp = nextUpOf(doc);

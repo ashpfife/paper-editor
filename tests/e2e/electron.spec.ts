@@ -1,6 +1,7 @@
 // The desktop app (Electron), as built by `npm run electron:build`: it starts
 // its own server, shows the app, writes and saves a paper, pops the chat out
-// into a real app window, and remembers the paper and the popped-out chat after a restart. Runs in
+// into a real app window; after a restart it starts on the home screen, and
+// the paper and the popped-out chat are still there. Runs in
 // demo mode with its own storage and settings, never the real ones.
 // Skipped unless electron-dist/ has been built.
 
@@ -67,7 +68,13 @@ test("desktop app: write, pop out, restart", async () => {
   await app.close();
   app = await launch();
   win = await app.firstWindow();
-  await expect(win.getByTestId("editor")).toContainText("Remote work moves the cost", { timeout: 30_000 });
+  // It starts on the home screen, with the paper listed and picked; Enter opens it.
+  await expect(win.getByTestId("home")).toBeVisible({ timeout: 30_000 });
+  await expect(win.getByTestId("home-doc")).toHaveCount(1);
+  await expect(win.getByTestId("home-doc")).toContainText("10 words");
+  await expect(win.getByTestId("home-doc")).toHaveClass(/active/);
+  await win.getByRole("listbox", { name: "Papers" }).press("Enter");
+  await expect(win.getByTestId("editor")).toContainText("Remote work moves the cost");
   // ...and the chat, popped out when the app closed, opens in its own window again.
   await expect.poll(() => app.windows().length, { timeout: 10_000 }).toBe(2);
   const again = app.windows().find((w) => w !== win)!;

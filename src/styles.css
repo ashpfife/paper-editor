@@ -607,3 +607,44 @@ input[type="range"]#page-width { width: 100%; padding: 0; }
 }
 .ovs-thumb.on { opacity: 1; pointer-events: auto; transition-duration: 0.12s; }
 .ovs-thumb:hover, .ovs-thumb.drag { width: 10px; background: color-mix(in srgb, var(--ink) 24%, transparent); }
+
+/* ---------- home screen (desktop app start) ---------- */
+.home {
+  min-height: 100vh;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 10vh 24px 40px;
+  background: var(--bg, var(--paper));
+}
+.home-card { width: 100%; max-width: 640px; }
+.home-card h1 { font-family: var(--serif); font-size: 34px; font-weight: 600; margin: 0 0 4px; }
+.home-card > .muted { margin: 0 0 22px; }
+.home-list {
+  outline: none;
+  max-height: 60vh;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper);
+  box-shadow: var(--shadow);
+  padding: 6px;
+}
+.home-list:focus-visible { border-color: var(--accent); }
+.home-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.home-row.active { background: var(--accent-soft); }
+.home-row.new { flex-direction: row; }
+.home-row.new .home-title { color: var(--accent); font-weight: 600; font-family: var(--sans); font-size: 15px; }
+.home-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--serif); font-size: 17px; }
+.home-meta { color: var(--ink-3); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.home-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; font-size: 12.5px; }
+.home-foot .link-btn { background: none; border: none; color: var(--accent); cursor: pointer; font: inherit; padding: 4px 0; }
+.home-foot .link-btn:hover { text-decoration: underline; }
+.home-notice { margin-top: 12px; font-size: 13px; }

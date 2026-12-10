@@ -37,6 +37,11 @@ backup…** and pick that file. Restoring only adds: a paper already there is
 kept unless the backup's copy is newer. A backup now and then is a good idea
 anyway.
 
+The desktop app opens on a home screen listing your papers (with word counts
+and when each was last edited): pick one with the arrow keys and Enter, or
+click it, or start a new paper. It also has **Restore from a backup…**, for
+bringing papers in on first use.
+
 In the desktop app, chat and side panel pop-outs are ordinary windows, and the
 ones you had popped out open again, where you left them, next time. Right-click
 a misspelled word for suggestions.
