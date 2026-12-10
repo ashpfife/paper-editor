@@ -527,3 +527,22 @@ body.resizing * { cursor: col-resize !important; }
 .ai-model-row label { margin: 0 0 4px !important; font-weight: 500 !important; }
 .ai-model-row select, .ai-model-other { width: 100%; font-size: 13.5px; padding: 5px 6px; }
 .ai-model-other { margin-top: 4px; font-family: var(--mono); }
+
+/* ---------- pop-out windows ---------- */
+.popout { height: 100vh; display: flex; background: var(--paper); }
+.popout > .chat, .popout > .panel { width: auto; flex: 1; min-width: 0; border: 0; }
+.pop-btn {
+  float: right;
+  border: 1px solid var(--line);
+  background: none;
+  color: var(--ink-3);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1;
+  padding: 4px 7px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.pop-btn:hover { color: var(--accent); border-color: var(--accent); }
+.panel { position: relative; }
+.panel-pop { position: absolute; top: 10px; right: 12px; }

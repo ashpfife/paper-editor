@@ -7,8 +7,16 @@ import type { ChatApi } from "../lib/useChat";
  */
 export const ChatPanel = forwardRef<
   HTMLTextAreaElement,
-  { chat: ChatApi; contextLine: string; onBack: () => void }
->(function ChatPanel({ chat, contextLine, onBack }, inputRef) {
+  {
+    chat: ChatApi;
+    contextLine: string;
+    onBack: () => void;
+    /** Shown in its own window. */
+    popped?: boolean;
+    /** Pop out into a window, or dock back. */
+    onPop?: () => void;
+  }
+>(function ChatPanel({ chat, contextLine, onBack, popped, onPop }, inputRef) {
   const [text, setText] = useState("");
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -22,6 +30,17 @@ export const ChatPanel = forwardRef<
   return (
     <aside className="chat" aria-label="Chat about your paper" data-testid="chat">
       <header className="chat-head">
+        {onPop && (
+          <button
+            type="button"
+            className="pop-btn"
+            onClick={onPop}
+            title={popped ? "Put the chat back beside the page" : "Open the chat in its own window, to place anywhere"}
+            data-testid="chat-pop"
+          >
+            {popped ? "Dock" : "Pop out ⧉"}
+          </button>
+        )}
         <h2>Chat</h2>
         <span className="muted" data-testid="chat-context">
           {contextLine}

@@ -21,6 +21,8 @@ export function SidePanel({
   paragraph,
   planNow,
   onRelease,
+  popped,
+  onPop,
 }: {
   doc: Doc;
   nextUp: string;
@@ -36,6 +38,10 @@ export function SidePanel({
   planNow: CurrentPlan | null;
   /** Called after a click in the panel that didn't select text. */
   onRelease: () => void;
+  /** Shown in its own window. */
+  popped?: boolean;
+  /** Pop out into a window, or dock back. */
+  onPop?: () => void;
 }) {
   const { setup, coverage } = doc;
   const target = setup.wordTarget;
@@ -46,10 +52,23 @@ export function SidePanel({
       className="panel"
       aria-label="Side panel"
       data-testid="panel"
-      onMouseUp={() => {
+      onMouseUp={(e) => {
+        // A click in a popped-out panel stays in its window.
+        if (popped || (e.target as HTMLElement).closest("button")) return;
         if (!window.getSelection()?.toString()) onRelease();
       }}
     >
+      {onPop && (
+        <button
+          type="button"
+          className="pop-btn panel-pop"
+          onClick={onPop}
+          title={popped ? "Put the panel back beside the page" : "Open the panel in its own window, to place anywhere"}
+          data-testid="panel-pop"
+        >
+          {popped ? "Dock" : "Pop out ⧉"}
+        </button>
+      )}
       <section>
         <h2>Next up</h2>
         <p className={`next-up ${nextUp ? "" : "empty"}`} data-testid="panel-next">

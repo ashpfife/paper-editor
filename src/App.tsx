@@ -10,6 +10,7 @@ import { commandExtension } from "./editor/commandExtension";
 import { indentExtension, indentsForPaste } from "./editor/indent";
 import { loadView, saveView, stepText, stepZoom, DEFAULT_VIEW, type View } from "./lib/view";
 import { Resizer, ViewControls } from "./components/ViewControls";
+import { PopOut, type PopName } from "./components/PopOut";
 import { copyRichText, downloadFile, fileSafe, toMarkdown } from "./editor/markdown";
 import * as store from "./lib/storage";
 import * as api from "./lib/api";
@@ -157,6 +158,10 @@ export default function App() {
 
   // ---- chat (left side) ----
   const [chatOpen, setChatOpen] = useState(false);
+  // ---- pop-out windows for the chat and the side panel ----
+  const [popped, setPopped] = useState<Record<PopName, boolean>>({ chat: false, panel: false });
+  const popWin = useRef<Partial<Record<PopName, Window | null>>>({});
+  const togglePop = useCallback((name: PopName) => setPopped((p) => ({ ...p, [name]: !p[name] })), []);
   const chatInputRef = useRef<HTMLTextAreaElement>(null);
   /** When Esc last left the chat: a second Esc right after hides it. */
   const chatEscAt = useRef(0);
@@ -521,6 +526,7 @@ export default function App() {
       case "chat":
         // Opens the chat (if hidden) and moves the cursor into it.
         flushSync(() => setChatOpen(true));
+        popWin.current.chat?.focus(); // popped out: bring its window forward
         chatInputRef.current?.focus();
         break;
       case "setup":
@@ -567,28 +573,46 @@ export default function App() {
         } as CSSProperties
       }
     >
-      {chatOpen && (
-        <ChatPanel
-          ref={chatInputRef}
-          chat={chat}
-          contextLine={chatContextLine(doc, sources.list.length, words)}
-          onBack={() => {
-            if (Date.now() - chatEscAt.current < 700) {
-              chatEscAt.current = 0;
-              setChatOpen(false);
-            } else {
-              chatEscAt.current = Date.now();
-            }
-            focusEditor();
-          }}
-        />
-      )}
-      {chatOpen && (
+      {chatOpen &&
+        (() => {
+          const panel = (
+            <ChatPanel
+              ref={chatInputRef}
+              chat={chat}
+              contextLine={chatContextLine(doc, sources.list.length, words)}
+              popped={popped.chat}
+              onPop={() => togglePop("chat")}
+              onBack={() => {
+                if (Date.now() - chatEscAt.current < 700) {
+                  chatEscAt.current = 0;
+                  setChatOpen(false);
+                } else {
+                  chatEscAt.current = Date.now();
+                }
+                if (popped.chat) window.focus();
+                focusEditor();
+              }}
+            />
+          );
+          return popped.chat ? (
+            <PopOut
+              name="chat"
+              title="Chat · Paper Editor"
+              onClosed={() => setPopped((p) => ({ ...p, chat: false }))}
+              onWindow={(w) => (popWin.current.chat = w)}
+            >
+              {panel}
+            </PopOut>
+          ) : (
+            panel
+          );
+        })()}
+      {chatOpen && !popped.chat && (
         <Resizer
           side="chat"
           label="Chat width"
           width={view.chatWidth}
-          other={settings.panelOpen ? view.panelWidth : 0}
+          other={settings.panelOpen && !popped.panel ? view.panelWidth : 0}
           defaultWidth={DEFAULT_VIEW.chatWidth}
           onChange={(w) => setView((v) => ({ ...v, chatWidth: w }))}
         />
@@ -625,18 +649,22 @@ export default function App() {
         </footer>
       </main>
 
-      {settings.panelOpen && (
+      {settings.panelOpen && !popped.panel && (
         <Resizer
           side="panel"
           label="Side panel width"
           width={view.panelWidth}
-          other={chatOpen ? view.chatWidth : 0}
+          other={chatOpen && !popped.chat ? view.chatWidth : 0}
           defaultWidth={DEFAULT_VIEW.panelWidth}
           onChange={(w) => setView((v) => ({ ...v, panelWidth: w }))}
         />
       )}
-      {settings.panelOpen && (
+      {settings.panelOpen &&
+        (() => {
+          const panel = (
         <SidePanel
+          popped={popped.panel}
+          onPop={() => togglePop("panel")}
           doc={doc}
           nextUp={nextUp}
           words={words}
@@ -649,7 +677,20 @@ export default function App() {
           planNow={planFor(doc.plan, paragraph)}
           onRelease={focusEditor}
         />
-      )}
+          );
+          return popped.panel ? (
+            <PopOut
+              name="panel"
+              title="Side panel · Paper Editor"
+              onClosed={() => setPopped((p) => ({ ...p, panel: false }))}
+              onWindow={(w) => (popWin.current.panel = w)}
+            >
+              {panel}
+            </PopOut>
+          ) : (
+            panel
+          );
+        })()}
 
       <CommandOverlay controller={controller} settings={settings} />
 
