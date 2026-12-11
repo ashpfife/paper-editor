@@ -1,7 +1,7 @@
 // Rules for sources, shared by client and server: size cap, quote checking,
 // citation labels, and choosing which points the other endpoints see.
 
-import type { SourceBrief, SourceDigest, SourcePoint, SourceStance } from "./api";
+import type { SourceBrief, SourceDigest, SourcePassage, SourcePoint, SourcePool, SourceStance } from "./api";
 import { cleanOption, wordCount } from "./rules";
 
 /**
@@ -11,6 +11,8 @@ import { cleanOption, wordCount } from "./rules";
 export const MAX_SOURCE_CHARS = 250_000;
 
 export const MAX_POINTS = 8;
+/** Passages kept from one reading of a source, for later thesis changes to pick from. */
+export const MAX_PASSAGES = 32;
 
 /** Scanned PDFs go to the model as PDFs: its limit is 100 pages a request. */
 export const MAX_SCANNED_PAGES = 100;
@@ -84,6 +86,78 @@ export function processDigest(raw: SourceDigest, text: string | null, pointCount
     points,
     ...(normalized == null ? { unchecked: true } : {}),
   };
+}
+
+/**
+ * Stage one's checks: the same quote rules as processDigest, for a pool of
+ * passages read without the thesis. Returns null when nothing usable is left.
+ */
+export function processPool(raw: SourcePool, text: string | null): SourcePool | null {
+  const normalized = text == null ? null : normalizeForMatch(text);
+  const seen = new Set<string>();
+  const passages: SourcePassage[] = [];
+  for (const p of raw.passages) {
+    const t = cleanOption(p.text);
+    const quote = cleanOption(p.quote).replace(/^["“'‘]+|["”'’]+$/g, "");
+    if (!t || wordCount(t) > 35 || wordCount(quote) > 45) continue;
+    if (normalized == null ? normalizeForMatch(quote).length < 12 : !quoteInText(quote, normalized)) continue;
+    const key = normalizeForMatch(quote);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    passages.push({ text: t, quote, page: Number.isInteger(p.page) && p.page! > 0 ? p.page : null });
+    if (passages.length >= MAX_PASSAGES) break;
+  }
+  if (!passages.length) return null;
+  return {
+    title: cleanOption(raw.title) || "Untitled source",
+    author: raw.author ? cleanOption(raw.author) || null : null,
+    year: raw.year && /\d{4}/.test(raw.year) ? raw.year.match(/\d{4}/)![0] : null,
+    summary: cleanOption(raw.summary).split(/\s+/).slice(0, 60).join(" "),
+    passages,
+    ...(normalized == null ? { unchecked: true } : {}),
+  };
+}
+
+/** One pick from the pool: a passage by its 1-based number, and how it bears on the thesis. */
+export type PoolPick = { id: number; supports: number | null; stance: SourceStance };
+
+/**
+ * Stage two's result: the picked passages, in the order picked, as a digest.
+ * The model only names passages by number, so the quotes stay exactly the
+ * ones checked in stage one. Returns null when no pick names a real passage.
+ */
+export function digestFromPool(pool: SourcePool, picks: PoolPick[], pointCount: number): SourceDigest | null {
+  const seen = new Set<number>();
+  const points: SourcePoint[] = [];
+  for (const k of picks) {
+    const passage = Number.isInteger(k.id) ? pool.passages[k.id - 1] : undefined;
+    if (!passage || seen.has(k.id)) continue;
+    seen.add(k.id);
+    points.push({
+      ...passage,
+      supports: Number.isInteger(k.supports) && k.supports! >= 0 && k.supports! < pointCount ? k.supports : null,
+      stance: STANCES.includes(k.stance) ? k.stance : "context",
+    });
+    if (points.length >= MAX_POINTS) break;
+  }
+  if (!points.length) return null;
+  return {
+    title: pool.title,
+    author: pool.author,
+    year: pool.year,
+    summary: pool.summary,
+    points,
+    ...(pool.unchecked ? { unchecked: true } : {}),
+  };
+}
+
+/** With no thesis or points to rank against: the pool's own first passages. */
+export function digestWithoutThesis(pool: SourcePool): SourceDigest | null {
+  return digestFromPool(
+    pool,
+    pool.passages.map((_, i) => ({ id: i + 1, supports: null, stance: "context" as const })),
+    0,
+  );
 }
 
 /**

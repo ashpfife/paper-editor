@@ -18,15 +18,27 @@ import {
   type SynonymResponse,
   type RephraseRequest,
   type RephraseResponse,
+  type SourcePoolRequest,
+  type SourcePoolResponse,
+  type SourceRankRequest,
+  type SourceRankResponse,
 } from "../shared/api";
 import { cleanOption, filterRephrase, filterSynonyms, trimDraft, validDirection, validOpener } from "../shared/rules";
-import { MAX_SCANNED_BYTES, MAX_SOURCE_CHARS, processDigest } from "../shared/sources";
+import {
+  MAX_PASSAGES,
+  MAX_SCANNED_BYTES,
+  MAX_SOURCE_CHARS,
+  digestFromPool,
+  digestWithoutThesis,
+  processDigest,
+  processPool,
+} from "../shared/sources";
 import { SOURCE_IMAGE_TYPES, type SourceMedia } from "../shared/api";
 import { callJson, LlmError } from "./llm";
 import type { AiTask } from "../shared/api";
 import * as P from "./prompts";
 import * as M from "./mock";
-import { CoverageOut, NextOut, OpenerOut, SetupOut, SourceOut, SynonymOut } from "./schemas";
+import { CoverageOut, NextOut, OpenerOut, PoolOut, RankOut, SetupOut, SourceOut, SynonymOut } from "./schemas";
 
 export type Mode = "live" | "mock";
 
@@ -240,6 +252,74 @@ export async function source(req: SourceRequest, mode: Mode, signal: AbortSignal
     task: "source",
     think: true,
     effort: "medium",
+    signal,
+    process,
+  });
+}
+
+/**
+ * Stage one: reads one whole source, without the thesis, and returns its pool
+ * of quotable passages. Done once per source (again only if the file changes).
+ */
+export async function sourcePool(req: SourcePoolRequest, mode: Mode, signal: AbortSignal): Promise<SourcePoolResponse> {
+  const media = mediaOf(req.media);
+  const text = String(req.text ?? "").slice(0, MAX_SOURCE_CHARS);
+  if (!media && !text.trim()) throw new NoResult();
+  const clean = { name: String(req.name ?? ""), assignment: String(req.assignment ?? ""), text };
+  const process = (raw: SourcePoolResponse) => processPool(raw, media ? null : text);
+  if (mode === "mock") {
+    const out = process(M.mockPool({ ...clean, media: media ?? undefined }));
+    if (!out) throw new NoResult();
+    return out;
+  }
+  return withRetry({
+    schema: PoolOut,
+    system: P.POOL_SYSTEM,
+    user: media ? P.poolMediaUser({ ...clean, media }) : P.poolUser(clean),
+    giveUpMs: GIVE_UP_MS["source-pool"],
+    // Room for thinking plus up to 30 passages.
+    maxTokens: 20000,
+    task: "source",
+    think: true,
+    effort: "medium",
+    signal,
+    process,
+  });
+}
+
+/**
+ * Stage two: picks the pool's passages that serve this thesis and outline.
+ * The model answers with passage numbers only, so every quote in the result
+ * is one that stage one already checked against the source.
+ */
+export async function sourceRank(req: SourceRankRequest, mode: Mode, signal: AbortSignal): Promise<SourceRankResponse> {
+  const raw = req.pool;
+  if (!raw || !Array.isArray(raw.passages) || !raw.passages.length) throw new NoResult();
+  const pool = { ...raw, passages: raw.passages.slice(0, MAX_PASSAGES) };
+  const setup = {
+    assignment: String(req.setup?.assignment ?? ""),
+    thesis: String(req.setup?.thesis ?? ""),
+    points: (req.setup?.points ?? []).map(String),
+  };
+  // Nothing to rank against: the pool's own order, and no model call.
+  if (!setup.thesis.trim() && !setup.points.some((p) => p.trim())) {
+    const out = digestWithoutThesis(pool);
+    if (!out) throw new NoResult();
+    return out;
+  }
+  const process = (r: { picks: Parameters<typeof digestFromPool>[1] }) => digestFromPool(pool, r.picks, setup.points.length);
+  if (mode === "mock") {
+    const out = process(M.mockRank({ pool, setup }));
+    if (!out) throw new NoResult();
+    return out;
+  }
+  return withRetry({
+    schema: RankOut,
+    system: P.RANK_SYSTEM,
+    user: P.rankUser({ pool, setup }),
+    giveUpMs: GIVE_UP_MS["source-rank"],
+    maxTokens: 700,
+    task: "source",
     signal,
     process,
   });

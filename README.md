@@ -140,11 +140,13 @@ work from what your sources actually say rather than from the thesis alone.
 - **Pick or paste.** `T r` → "Add files" or "Paste text"; setup also has an
   "Add source files…" button.
 
-Each source is read in full (up to about 250,000 characters) against your
-thesis and points. You get a summary and up to 8 points, each with a quote that
-is checked word for word against the source, its page for PDFs, and which of
-your points it supports or whether it challenges your thesis. Change the thesis
-or points and every source is read again.
+Each source is read in full once (up to about 250,000 characters). That
+reading keeps up to 30 of its passages, each with a quote that is checked word
+for word against the source and its page for PDFs. From those, the 8 that best
+fit your thesis and points are picked: you get a summary and up to 8 points,
+each marked with which of your points it supports or whether it challenges your
+thesis. Change the thesis or points and the 8 are picked again from the kept
+passages; the source itself is not read again (only if its file changes).
 
 **Pictures.** Photos or screenshots of pages, slides, charts and tables, and
 scanned PDFs (no text in them), are read by Sonnet from the picture itself.
@@ -157,9 +159,10 @@ as JPG. Old `.doc` files need saving as `.docx`.
 **Cost.** Sonnet 5.5 costs $2 per million input tokens and $10 per million
 output. A long source (250,000 characters, about 60,000–80,000 tokens) costs
 roughly $0.15–0.25 per reading; a typical article well under $0.05. A photo is
-about 1,500 tokens (under $0.01); a 20-page scanned PDF about $0.10. Sources are
-read again when the thesis or points change, so a paper with 10 long sources
-costs a few dollars per thesis rewrite. Folder sync itself makes no model calls.
+about 1,500 tokens (under $0.01); a 20-page scanned PDF about $0.10. Changing
+the thesis or points only re-picks from the kept passages: a few thousand
+tokens per source, about a cent, however long the source is. Folder sync itself
+makes no model calls.
 
 ## Chat
 
@@ -243,6 +246,7 @@ electron:build`), in demo mode with its own storage; set
 - `src/components/` — command popups, side panel, setup, document list, settings
 - `src/lib/` — IndexedDB/localStorage storage and the API client (time limits, cancel on typing, synonym cache)
 - `src/lib/extract.ts`, `src/lib/useSources.ts` — text from PDF/Word/text files in the browser (images and scanned PDFs kept as pictures); the reading queue and folder sync
+- `scripts/bench-sources.ts` — compares the two-stage reading with the older one-request reading (the whole source against each thesis, still at `/api/source`) on real files; needs a key
 - `tests/fixtures/` — source files for the tests; `make-fixtures.mjs` and `make-image-fixtures.mjs` regenerate them
 - `server/` — Hono server: `llm.ts` (the one provider wrapper), `prompts.ts` (all prompts), `handlers.ts` (no-prose checks, one retry, time limits), `mock.ts` (demo mode), `folders.ts` (the sources-folder routes, answered only for localhost JSON requests)
 - `shared/` — request/response types and the length rules, used by both sides

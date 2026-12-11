@@ -1,4 +1,4 @@
-import type { CoverageStatus, SourceDigest, SourceMedia } from "../shared/api";
+import type { CoverageStatus, SourceDigest, SourceMedia, SourcePool } from "../shared/api";
 
 export type CommandId =
   | "synonym"
@@ -29,6 +29,11 @@ export type Source = {
   addedAt: number;
   status: "queued" | "reading" | "ready" | "failed";
   error?: string;
+  /**
+   * Everything quotable in the source, from the one full reading. The digest
+   * is picked from it, so a new thesis doesn't need the source read again.
+   */
+  pool?: SourcePool;
   digest?: SourceDigest;
   /** The thesis and points the digest was ranked against (see digestKeyOf). */
   digestKey?: string;

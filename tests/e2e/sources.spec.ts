@@ -19,9 +19,12 @@ async function chooseFiles(page: Page, press: () => Promise<void>, files: string
 
 test("add, read, use and remove sources", async ({ page }) => {
   const sourceCalls: string[] = [];
+  const poolCalls: string[] = [];
   const nextBodies: string[] = [];
   page.on("request", (r) => {
-    if (r.url().endsWith("/api/source")) sourceCalls.push(r.postData() ?? "");
+    // Reading is two requests: the whole source once, then picks for the thesis.
+    if (r.url().endsWith("/api/source-pool")) poolCalls.push(r.postData() ?? "");
+    if (r.url().endsWith("/api/source-rank")) sourceCalls.push(r.postData() ?? "");
     if (r.url().endsWith("/api/next")) nextBodies.push(r.postData() ?? "");
   });
   const cmd = async (key: string) => {
@@ -139,8 +142,11 @@ test("add, read, use and remove sources", async ({ page }) => {
   expect(nextBodies.at(-1)).toContain('"sources":[{"label":"S1","cite":"Chen (2023)"');
   await page.keyboard.press("Escape");
 
-  // A new thesis: every source is read again against it.
+  // A new thesis: every source's points are picked again for it, from what
+  // was kept of the first reading. No source is sent in full again.
   const before = sourceCalls.length;
+  const poolsBefore = poolCalls.length;
+  expect(poolsBefore).toBe(3);
   await cmd("e");
   await page.keyboard.press("Tab");
   await page.keyboard.press("Control+A");
@@ -148,6 +154,7 @@ test("add, read, use and remove sources", async ({ page }) => {
   await page.keyboard.press("Control+Enter");
   await expect.poll(() => sourceCalls.length).toBe(before + 3);
   expect(sourceCalls.at(-1)).toContain("helps employers more than it helps new hires");
+  expect(poolCalls).toHaveLength(poolsBefore);
 
   // Reload: the sources and their readings are still there.
   await page.waitForTimeout(1300);

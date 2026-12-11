@@ -1,6 +1,18 @@
 import { describe, expect, it } from "vitest";
-import type { SourceDigest } from "./api";
-import { briefsFor, citeOf, normalizeForMatch, processDigest, quoteInText } from "./sources";
+import type { SourceDigest, SourcePool } from "./api";
+import {
+  MAX_PASSAGES,
+  MAX_POINTS,
+  briefsFor,
+  citeOf,
+  digestFromPool,
+  digestWithoutThesis,
+  normalizeForMatch,
+  processDigest,
+  processPool,
+  quoteInText,
+} from "./sources";
+import * as H from "../server/handlers";
 import { cleanText } from "../src/lib/extract";
 
 const TEXT = `[page 1]
@@ -72,6 +84,122 @@ describe("processDigest", () => {
   it("keeps only a four-digit year", () => {
     expect(processDigest(raw({ year: "c. 2021?" }), TEXT, 3)!.year).toBe("2021");
     expect(processDigest(raw({ year: "n.d." }), TEXT, 3)!.year).toBeNull();
+  });
+});
+
+describe("reading in two stages", () => {
+  const rawPool = (): SourcePool => ({
+    title: " Remote Work and the Office ",
+    author: "Chen",
+    year: "(2023)",
+    summary: "Hybrid work cuts office costs but weakens mentoring.",
+    passages: [
+      { text: "Hybrid firms cut lease costs 30% in two years.", quote: "cut their office lease costs by 30 percent within two years", page: 1 },
+      { text: "New hires get weaker mentoring.", quote: "“new employees reported weaker mentoring and slower promotion”", page: 2 },
+      { text: "Invented.", quote: "productivity rose by 50 percent at every firm studied", page: 1 },
+      { text: "The same passage again.", quote: "cut their office lease costs by 30 percent within two years", page: 1 },
+    ],
+  });
+
+  it("keeps only passages whose quote is in the source, once each", () => {
+    const pool = processPool(rawPool(), TEXT)!;
+    expect(pool.passages.map((p) => p.text)).toEqual(["Hybrid firms cut lease costs 30% in two years.", "New hires get weaker mentoring."]);
+    expect(pool.passages[1].quote).toBe("new employees reported weaker mentoring and slower promotion");
+    expect(pool.title).toBe("Remote Work and the Office");
+    expect(pool.year).toBe("2023");
+    expect(pool.unchecked).toBeUndefined();
+  });
+  it("caps the pool, marks a picture's pool unchecked, and returns null when nothing survives", () => {
+    const many = rawPool();
+    many.passages = Array.from({ length: 50 }, (_, i) => ({ text: `Point ${i}.`, quote: `words printed on page number ${i} of it`, page: i + 1 }));
+    const pool = processPool(many, null)!;
+    expect(pool.passages).toHaveLength(MAX_PASSAGES);
+    expect(pool.unchecked).toBe(true);
+    expect(processPool({ ...rawPool(), passages: [rawPool().passages[2]] }, TEXT)).toBeNull();
+  });
+
+  it("builds the digest from picks, in pick order, with the pool's checked quotes", () => {
+    const pool = processPool(rawPool(), TEXT)!;
+    const d = digestFromPool(
+      pool,
+      [
+        { id: 2, supports: 1, stance: "challenges" },
+        { id: 1, supports: 0, stance: "supports" },
+      ],
+      3,
+    )!;
+    expect(d.points.map((p) => [p.quote, p.page, p.supports, p.stance])).toEqual([
+      ["new employees reported weaker mentoring and slower promotion", 2, 1, "challenges"],
+      ["cut their office lease costs by 30 percent within two years", 1, 0, "supports"],
+    ]);
+    expect([d.title, d.author, d.year, d.summary]).toEqual([pool.title, "Chen", "2023", pool.summary]);
+  });
+  it("drops picks that name no passage or repeat one, and clamps the outline index", () => {
+    const pool = processPool(rawPool(), TEXT)!;
+    const d = digestFromPool(
+      pool,
+      [
+        { id: 0, supports: 0, stance: "supports" },
+        { id: 9, supports: 0, stance: "supports" },
+        { id: 1.5, supports: 0, stance: "supports" },
+        { id: 1, supports: 7, stance: "nonsense" as "context" },
+        { id: 1, supports: 0, stance: "supports" },
+      ],
+      3,
+    )!;
+    expect(d.points).toHaveLength(1);
+    expect(d.points[0]).toMatchObject({ supports: null, stance: "context" });
+    expect(digestFromPool(pool, [{ id: 5, supports: null, stance: "context" }], 3)).toBeNull();
+  });
+  it("every point of every digest is a passage of the pool, whatever the picks", () => {
+    const many = rawPool();
+    many.passages = Array.from({ length: 20 }, (_, i) => ({ text: `Point ${i}.`, quote: `words printed on page number ${i} of it`, page: i + 1 }));
+    const pool = processPool(many, null)!;
+    let seed = 7;
+    const rand = (n: number) => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) % n;
+    for (let run = 0; run < 300; run++) {
+      const picks = Array.from({ length: rand(14) }, () => ({
+        id: rand(30) - 4,
+        supports: rand(3) ? rand(6) - 1 : null,
+        stance: (["supports", "challenges", "context"] as const)[rand(3)],
+      }));
+      const d = digestFromPool(pool, picks, 3);
+      if (!d) continue;
+      expect(d.points.length).toBeLessThanOrEqual(MAX_POINTS);
+      expect(new Set(d.points.map((p) => p.quote)).size).toBe(d.points.length);
+      expect(d.unchecked).toBe(true);
+      for (const p of d.points) {
+        expect(pool.passages).toContainEqual({ text: p.text, quote: p.quote, page: p.page });
+        expect(p.supports == null || (p.supports >= 0 && p.supports < 3)).toBe(true);
+      }
+    }
+  });
+  it("with no thesis, takes the pool's own first passages", () => {
+    const pool = processPool(rawPool(), TEXT)!;
+    const d = digestWithoutThesis(pool)!;
+    expect(d.points.map((p) => p.stance)).toEqual(["context", "context"]);
+    expect(d.points.map((p) => p.supports)).toEqual([null, null]);
+  });
+
+  it("demo mode: one pool serves two theses, with different picks and checked quotes", async () => {
+    const signal = new AbortController().signal;
+    const text = [
+      "This report looks at what remote work changed for firms and for staff.",
+      "Firms that moved to hybrid schedules cut their office lease costs by 30 percent within two years.",
+      "However, new employees reported weaker mentoring and slower promotion when they rarely met colleagues.",
+      "Home heating bills rose for staff who stayed away from the office all winter.",
+    ].join(" ");
+    const pool = await H.sourcePool({ name: "chen.txt", text, assignment: "Write about remote work." }, "mock", signal);
+    const read = (thesis: string, points: string[]) => H.sourceRank({ pool, setup: { assignment: "", thesis, points } }, "mock", signal);
+    const a = await read("Remote work cuts office lease costs for firms.", ["Lease costs fall"]);
+    const b = await read("Remote work harms mentoring of new employees.", ["Mentoring weakens"]);
+    expect(a.points[0].quote).toContain("lease costs");
+    expect(b.points[0].quote).toContain("mentoring");
+    const normalized = normalizeForMatch(text);
+    for (const p of [...a.points, ...b.points]) expect(quoteInText(p.quote, normalized)).toBe(true);
+    // No thesis: the pool's order, and no ranking at all.
+    const none = await read("", []);
+    expect(none.points.map((p) => p.quote)).toEqual(pool.passages.slice(0, MAX_POINTS).map((p) => p.quote));
   });
 });
 
