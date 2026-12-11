@@ -16,8 +16,8 @@ const KIND_LABEL: Record<Source["kind"], string> = {
 
 /** One line saying where a source stands. */
 export function statusLine(s: Source): string {
-  if (s.status === "queued") return s.digest ? "waiting to re-read" : "waiting to be read";
-  if (s.status === "reading") return s.digest ? "re-reading against your thesis…" : "reading…";
+  if (s.status === "queued") return s.pool ? "waiting to match to your thesis" : s.digest ? "waiting to re-read" : "waiting to be read";
+  if (s.status === "reading") return s.pool ? "matching to your thesis…" : s.digest ? "re-reading against your thesis…" : "reading…";
   if (s.status === "failed") return s.error ?? "couldn't be read";
   const n = s.digest?.points.length ?? 0;
   return `${n} point${n === 1 ? "" : "s"}${s.digest?.unchecked ? " · read from a picture" : ""}`;

@@ -33,7 +33,7 @@ test("a photo and a scanned PDF are read as pictures", async ({ page }) => {
   await mkdir(dir, { recursive: true });
   const bodies: Record<string, any> = {};
   page.on("request", (r) => {
-    if (r.url().endsWith("/api/source")) {
+    if (r.url().endsWith("/api/source-pool")) {
       const b = JSON.parse(r.postData() ?? "{}");
       bodies[b.name] = b;
     }

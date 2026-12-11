@@ -8,6 +8,9 @@ import type {
   SetupRequest,
   SourceBrief,
   SourceRequest,
+  SourcePoolRequest,
+  SourceRankRequest,
+  SourceMedia,
   SynonymRequest,
   CurrentPlan,
   RephraseRequest,
@@ -274,11 +277,27 @@ export function sourceUser(r: SourceRequest): string {
  * reads it directly; the quote rules change because there is no text layer.
  */
 export function sourceMediaUser(r: SourceRequest & { media: NonNullable<SourceRequest["media"]> }): ContentBlockParam[] {
-  const pdf = r.media.type === "application/pdf";
+  return [
+    mediaBlock(r.media),
+    {
+      type: "text",
+      text: [
+        tag("assignment", r.setup.assignment),
+        tag("student_thesis", r.setup.thesis),
+        tag("student_outline_points", r.setup.points.map((p, i) => `${i}: ${p}`).join("\n")),
+        tag("file_name", r.name),
+        tag("reading_a_picture", pictureRules(r.media)),
+      ].join("\n"),
+    },
+  ];
+}
+
+function pictureRules(media: SourceMedia): string {
+  const pdf = media.type === "application/pdf";
   const what = pdf
-    ? `The source is the attached scanned PDF (${r.media.pages ?? "several"} pages). It has no text layer: read the page images.`
+    ? `The source is the attached scanned PDF (${media.pages ?? "several"} pages). It has no text layer: read the page images.`
     : "The source is the attached image: a photo, screenshot or scan of a page, a slide, a chart or a table.";
-  const rules = [
+  return [
     what,
     "- quote: copy the printed words exactly as they appear on the page, at most 30 words. Never fill in words you cannot read; choose a passage you can read clearly.",
     pdf
@@ -288,25 +307,89 @@ export function sourceMediaUser(r: SourceRequest & { media: NonNullable<SourceRe
     "- title, author and year only if they are printed in the source. Never guess.",
     "- If the image has no readable content useful to an essay, return no points.",
   ].join("\n");
-  const block: ContentBlockParam = pdf
-    ? { type: "document", source: { type: "base64", media_type: "application/pdf", data: r.media.data } }
-    : {
-        type: "image",
-        source: { type: "base64", media_type: r.media.type as "image/jpeg", data: r.media.data },
-      };
+}
+
+function mediaBlock(media: SourceMedia): ContentBlockParam {
+  return media.type === "application/pdf"
+    ? { type: "document", source: { type: "base64", media_type: "application/pdf", data: media.data } }
+    : { type: "image", source: { type: "base64", media_type: media.type as "image/jpeg", data: media.data } };
+}
+
+// ---------------------------------------------------------------- source, in two stages
+// Stage one reads the whole source once, without the thesis; stage two picks
+// from what it kept. A new thesis then costs a small request, not a re-read.
+
+export const POOL_SYSTEM = `You read one source a student has gathered for an essay and keep everything in it that an essay on this topic could cite, so a writing tool can point the student back to it while they write. You do not know the student's thesis, and it may change: keep what would serve any reasonable argument on the topic, for or against. You never write the essay.
+
+Return:
+- title: the work's own title if the text states it; otherwise the file name without its extension.
+- author: surname(s) as for an in-text citation ("Chen", "Chen and Ruiz", "Chen et al."), or null if the text does not state them. Never guess.
+- year: the publication year if stated, else null.
+- summary: what the source argues or reports, one or two sentences, at most 40 words.
+- passages: up to 30 of its citable claims, findings, figures, cases and definitions, most important first. A short source has fewer: never pad. For each:
+  - text: the point in your own words, at most 25 words, keeping exact figures and names.
+  - quote: a passage of at most 30 words copied WORD FOR WORD from the source that backs the point. Copy it exactly, typos included. It is checked against the text and the passage is thrown away if it does not match.
+  - page: the number from the nearest "[page N]" marker before the quote, or null if there are no markers.
+
+How to choose:
+- Cover the whole source: every main claim and the best evidence for each, from the first page to the last, not only the opening.
+- Keep both sides: the source's own findings, and its limits, exceptions, costs and counter-evidence. A student arguing the opposite must find material too.
+- Prefer specific evidence (figures, findings, named cases, defined terms) over general statements.
+- One passage per point: no two passages that say the same thing.
+- Use the assignment only to tell what the essay is about. Take nothing from the reference list, footnote numbers, headers or page furniture.
+
+Bad outputs (never do these):
+- a passage with no quote, or a quote you reworded or stitched together from two places
+- "The author makes several interesting points about remote work." (says nothing)
+- sentences the student could paste into the essay`;
+
+export function poolUser(r: SourcePoolRequest): string {
+  // The source leads, so nothing after it changes what comes before.
+  return [tag("source_text", r.text), tag("file_name", r.name), tag("assignment", r.assignment)].join("\n");
+}
+
+export function poolMediaUser(r: SourcePoolRequest & { media: SourceMedia }): ContentBlockParam[] {
   return [
-    block,
+    mediaBlock(r.media),
     {
       type: "text",
       text: [
-        tag("assignment", r.setup.assignment),
-        tag("student_thesis", r.setup.thesis),
-        tag("student_outline_points", r.setup.points.map((p, i) => `${i}: ${p}`).join("\n")),
         tag("file_name", r.name),
-        tag("reading_a_picture", rules),
+        tag("assignment", r.assignment),
+        tag("reading_a_picture", pictureRules(r.media).replaceAll("return no points", "return no passages")),
       ].join("\n"),
     },
   ];
+}
+
+export const RANK_SYSTEM = `A student is writing an essay. One of their sources has already been read, and its citable passages are listed, numbered P1, P2 and so on, in the source's own order of importance. Pick the passages most useful for THIS student's thesis and outline, so a writing tool can point them to the right evidence. You never write the essay or the thesis.
+
+Return picks: up to 8 passages, most useful first. For each:
+- id: the passage's number (P3 is 3). Only numbers from the list.
+- supports: the 0-based index of the student's outline point this helps most, or null if none.
+- stance: "supports" if it backs the student's thesis, "challenges" if it cuts against it (material for a counterargument), "context" for background or definitions.
+
+How to choose:
+- Rank by usefulness to the student's thesis and outline, not by the source's own order.
+- Prefer specific evidence (figures, findings, named cases, defined terms) over general statements.
+- If any passage cuts against the thesis, include at least one "challenges" pick.
+- Spread the picks across the outline when the passages allow it.
+- Judge stance from what the passage says, not from what the student would like it to say.
+- Fewer than 8 is fine when fewer are useful; a passage on another subject is not a pick.`;
+
+export function rankUser(r: SourceRankRequest): string {
+  const p = r.pool;
+  const cite = [p.author, p.year].filter(Boolean).join(", ");
+  return [
+    tag("assignment", r.setup.assignment),
+    tag("student_thesis", r.setup.thesis),
+    tag("student_outline_points", r.setup.points.map((x, i) => `${i}: ${x}`).join("\n")),
+    tag("source", `${p.title}${cite ? ` (${cite})` : ""}\n${p.summary}`),
+    tag(
+      "passages",
+      p.passages.map((x, i) => `P${i + 1}${x.page ? ` (p. ${x.page})` : ""}: ${x.text} — "${x.quote}"`).join("\n"),
+    ),
+  ].join("\n");
 }
 
 // ---------------------------------------------------------------- setup

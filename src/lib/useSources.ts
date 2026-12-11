@@ -1,9 +1,11 @@
 // The current document's sources, and a background queue that reads them one
-// at a time. A source is read again when the thesis or points change, so its
-// best points are always ranked against what the writer is arguing now.
+// at a time. Each is read in full once, into a pool of quotable passages; when
+// the thesis or points change, its best points are picked from the pool again
+// (a small request), so they always match what the writer is arguing now.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Doc, Source } from "../types";
+import type { SourceDigest } from "../../shared/api";
 import * as api from "./api";
 import * as store from "./storage";
 import { extractText, fromPaste, ExtractError, type Extracted } from "./extract";
@@ -70,15 +72,29 @@ export function useSources(doc: Doc | null, paused: boolean): SourcesApi {
     const ctrl = new AbortController();
     running.current = { id, ctrl };
     await update({ ...src, status: "reading", error: undefined });
-    const r = await api.source(
-      {
-        name: src.name,
-        text: src.text,
-        media: src.media,
-        setup: { assignment: owner.setup.assignment, thesis: owner.setup.thesis, points: owner.setup.points },
-      },
-      ctrl.signal,
-    );
+    // Stage one, once per source: the whole text, without the thesis.
+    let pool = src.pool;
+    let r: api.ApiResult<SourceDigest> | null = null;
+    if (!pool) {
+      const p = await api.sourcePool(
+        { name: src.name, text: src.text, media: src.media, assignment: owner.setup.assignment },
+        ctrl.signal,
+      );
+      if (p.ok) {
+        pool = p.data;
+        const cur = await store.getSource(id);
+        // Kept even if stage two fails, so the retry is the cheap half.
+        if (cur && !ctrl.signal.aborted) await update({ ...cur, pool });
+      } else r = p;
+    }
+    // Stage two, on every thesis change: pick from the pool.
+    if (pool && !ctrl.signal.aborted) {
+      r = await api.sourceRank(
+        { pool, setup: { assignment: owner.setup.assignment, thesis: owner.setup.thesis, points: owner.setup.points } },
+        ctrl.signal,
+      );
+    }
+    r ??= { ok: false, reason: "aborted" };
     running.current = null;
     const latest = await store.getSource(id);
     if (latest && !ctrl.signal.aborted) {
@@ -252,6 +268,7 @@ export function useSources(doc: Doc | null, paused: boolean): SourcesApi {
               folder: f,
               status: "queued",
               error: undefined,
+              pool: undefined,
               digest: undefined,
               digestKey: undefined,
             };
@@ -281,6 +298,7 @@ export function useSources(doc: Doc | null, paused: boolean): SourcesApi {
             folder: f,
             status: "failed",
             error,
+            pool: undefined,
             digest: undefined,
             digestKey: undefined,
           });

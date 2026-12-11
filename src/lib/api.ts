@@ -16,6 +16,10 @@ import {
   type SetupResponse,
   type SourceRequest,
   type SourceResponse,
+  type SourcePoolRequest,
+  type SourcePoolResponse,
+  type SourceRankRequest,
+  type SourceRankResponse,
   type SynonymRequest,
   type SynonymResponse,
   type RephraseRequest,
@@ -82,6 +86,10 @@ export const next = (req: NextRequest, signal?: AbortSignal) => post<NextRespons
 export const coverage = (req: CoverageRequest, signal?: AbortSignal) => post<CoverageResponse>("coverage", req, signal);
 export const setup = (req: SetupRequest, signal?: AbortSignal) => post<SetupResponse>("setup", req, signal);
 export const source = (req: SourceRequest, signal?: AbortSignal) => post<SourceResponse>("source", req, signal);
+/** Reading, stage one: the whole source, once. */
+export const sourcePool = (req: SourcePoolRequest, signal?: AbortSignal) => post<SourcePoolResponse>("source-pool", req, signal);
+/** Reading, stage two: the pool's best passages for this thesis. */
+export const sourceRank = (req: SourceRankRequest, signal?: AbortSignal) => post<SourceRankResponse>("source-rank", req, signal);
 
 // ---- chat (streams the reply as plain text)
 

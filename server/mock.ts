@@ -10,6 +10,10 @@ import type {
   OpenerResponse,
   SetupRequest,
   SetupResponse,
+  SourcePool,
+  SourcePoolRequest,
+  SourcePoolResponse,
+  SourceRankRequest,
   SourceRequest,
   SourceResponse,
   SourceStance,
@@ -18,6 +22,8 @@ import type {
   RephraseRequest,
   RephraseResponse,
 } from "../shared/api";
+
+import { digestFromPool, type PoolPick } from "../shared/sources";
 
 type Table = Record<string, { plain: string[]; stronger?: string[]; weaker?: string[] }>;
 
@@ -115,26 +121,23 @@ export function mockNext(r: NextRequest): NextResponse {
 }
 
 /**
- * Demo reader: the summary is the first sentence; points are the sentences
- * that share the most words with the thesis and outline (or carry figures),
- * each quoted as-is. Author and year come from a "By X" / "(2023)" line.
+ * Demo reader, stage one: the summary is the first sentence; the passages are
+ * the source's other sentences, each quoted as-is. Author and year come from a
+ * "By X" / "(2023)" line.
  */
-export function mockSource(r: SourceRequest): SourceResponse {
+export function mockPool(r: SourcePoolRequest): SourcePoolResponse {
   if (r.media) {
     // Demo mode can't read pictures: a canned reading, marked as from an image.
-    const title = r.name.replace(/\.[^.]+$/, "");
     return {
-      title,
+      title: r.name.replace(/\.[^.]+$/, ""),
       author: null,
       year: null,
       summary: `A ${r.media.type === "application/pdf" ? "scanned document" : "picture"} (demo mode can't read it; add an API key).`,
-      points: [
+      passages: [
         {
           text: "Demo point read from the picture.",
           quote: "words printed on the page in demo mode",
           page: r.media.type === "application/pdf" ? 1 : null,
-          supports: r.setup.points.length ? 0 : null,
-          stance: "supports",
         },
       ],
     };
@@ -147,12 +150,6 @@ export function mockSource(r: SourceRequest): SourceResponse {
       const n = s.split(" ").length;
       return n >= 6 && n <= 30;
     });
-  const target = [r.setup.thesis, ...r.setup.points].join(" ");
-  const scored = sentences.map((s, i) => ({ s, i, score: overlap(target, s) * 2 + (/\d/.test(s) ? 1 : 0) }));
-  const picked = scored
-    .slice(1)
-    .sort((a, b) => b.score - a.score || a.i - b.i)
-    .slice(0, 5);
   const pageOf = (s: string) => {
     const at = r.text.indexOf(s.slice(0, 30));
     const before = at >= 0 ? r.text.slice(0, at).match(/\[page (\d+)\]/g) : null;
@@ -166,17 +163,44 @@ export function mockSource(r: SourceRequest): SourceResponse {
     author: byLine ? byLine[1] : null,
     year,
     summary: trimWords(sentences[0] ?? firstLine, 30),
-    points: picked.map(({ s }) => {
+    passages: sentences.slice(1).map((s) => ({ text: trimWords(s, 20), quote: s, page: pageOf(s) })),
+  };
+}
+
+/**
+ * Demo reader, stage two: the five passages that share the most words with
+ * the thesis and outline (or carry figures).
+ */
+export function mockRank(r: SourceRankRequest): { picks: PoolPick[] } {
+  const { thesis, points } = r.setup;
+  const target = [thesis, ...points].join(" ");
+  const picks = r.pool.passages
+    .map((p, i) => ({ p, i, score: r.pool.unchecked ? 0 : overlap(target, p.quote) * 2 + (/\d/.test(p.quote) ? 1 : 0) }))
+    .sort((a, b) => b.score - a.score || a.i - b.i)
+    .slice(0, 5)
+    .map(({ p, i }) => {
       let supports: number | null = null;
       let best = 0;
-      for (const [i, p] of r.setup.points.entries()) {
-        const o = overlap(p, s);
-        if (o > best) [best, supports] = [o, i];
+      for (const [k, point] of points.entries()) {
+        const o = overlap(point, p.quote);
+        if (o > best) [best, supports] = [o, k];
       }
-      const stance: SourceStance = /\b(however|but|although|critics|despite)\b/i.test(s) ? "challenges" : supports != null ? "supports" : "context";
-      return { text: trimWords(s, 20), quote: s, page: pageOf(s), supports, stance };
-    }),
-  };
+      // A picture's canned passage goes to the first point, as a stand-in.
+      if (r.pool.unchecked) return { id: i + 1, supports: points.length ? 0 : null, stance: "supports" as SourceStance };
+      const stance: SourceStance = /\b(however|but|although|critics|despite)\b/i.test(p.quote) ? "challenges" : supports != null ? "supports" : "context";
+      return { id: i + 1, supports, stance };
+    });
+  return { picks };
+}
+
+/** The one-request reading: both stages together. */
+export function mockSource(r: SourceRequest): SourceResponse {
+  const raw = mockPool({ name: r.name, text: r.text, media: r.media, assignment: r.setup.assignment });
+  const pool: SourcePool = r.media ? { ...raw, unchecked: true } : raw;
+  const { picks } = mockRank({ pool, setup: r.setup });
+  const digest = digestFromPool(pool, picks, r.setup.points.length);
+  const { unchecked: _unchecked, ...rest } = digest ?? { title: raw.title, author: raw.author, year: raw.year, summary: raw.summary, points: [] };
+  return rest;
 }
 
 function trimWords(s: string, n: number): string {

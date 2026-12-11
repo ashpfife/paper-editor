@@ -117,6 +117,42 @@ export type SourceRequest = {
 };
 export type SourceResponse = SourceDigest;
 
+/**
+ * Reading in two stages. Stage one reads the whole source once, without the
+ * thesis, and keeps a pool of its quotable passages. Stage two picks from the
+ * pool against the thesis: a small request, so a thesis change costs little.
+ */
+export type SourcePassage = {
+  /** The passage's point in the model's words, at most ~25 words. */
+  text: string;
+  /** Copied word for word from the source; checked on the server. */
+  quote: string;
+  page: number | null;
+};
+export type SourcePool = {
+  title: string;
+  author: string | null;
+  year: string | null;
+  summary: string;
+  /** Most important first. */
+  passages: SourcePassage[];
+  /** Read from a picture: the quotes could not be checked against text. */
+  unchecked?: boolean;
+};
+export type SourcePoolRequest = {
+  name: string;
+  text: string;
+  media?: SourceMedia;
+  /** The topic, so a long source is mined for what the paper is about. */
+  assignment: string;
+};
+export type SourcePoolResponse = SourcePool;
+export type SourceRankRequest = {
+  pool: SourcePool;
+  setup: { assignment: string; thesis: string; points: string[] };
+};
+export type SourceRankResponse = SourceDigest;
+
 /** A digested source as the other endpoints see it: compact, no full text. */
 export type SourceBrief = {
   /** "S1", "S2"… */
@@ -274,5 +310,9 @@ export const GIVE_UP_MS = {
   setup: 8000,
   /** Reading a whole source runs in the background, so it gets much longer. */
   source: 120000,
+  /** Stage one: the whole source, once. */
+  "source-pool": 120000,
+  /** Stage two: picks from the pool; a few thousand tokens. */
+  "source-rank": 20000,
 } as const;
 export type Endpoint = keyof typeof GIVE_UP_MS;

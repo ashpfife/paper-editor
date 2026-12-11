@@ -122,7 +122,11 @@ route("opener", H.opener);
 route("next", H.next);
 route("coverage", H.coverage);
 route("setup", H.setup);
+// The one-request reading; the app now reads in two stages (below). Kept for
+// scripts/bench-sources.ts, which compares the two.
 route("source", H.source);
+route("source-pool", H.sourcePool);
+route("source-rank", H.sourceRank);
 folderRoutes(app);
 chatRoutes(app, mode);
 

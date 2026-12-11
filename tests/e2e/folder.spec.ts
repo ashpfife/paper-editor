@@ -19,8 +19,12 @@ test("files in the sources folder become sources", async ({ page }) => {
   const dir = path.join(SOURCES_ROOT, "Folder test");
   await mkdir(dir, { recursive: true });
   const sourceCalls: string[] = [];
+  const rankCalls: string[] = [];
   page.on("request", (r) => {
-    if (r.url().endsWith("/api/source")) sourceCalls.push(r.postData() ?? "");
+    // A source is sent in full once ("source-pool"); its points are then
+    // picked for the thesis from what was kept ("source-rank").
+    if (r.url().endsWith("/api/source-pool")) sourceCalls.push(r.postData() ?? "");
+    if (r.url().endsWith("/api/source-rank")) rankCalls.push(r.postData() ?? "");
   });
   const rows = page.getByTestId("source-row");
 
@@ -45,6 +49,23 @@ test("files in the sources folder become sources", async ({ page }) => {
   await expect(page.getByTestId("sources")).toBeFocused();
   await expect(page.getByTestId("folder-row")).toContainText("Folder test");
   await expect(rows).toHaveCount(2, { timeout: 15_000 });
+  await expect(rows.filter({ hasText: "Chen (2023)" })).toHaveAttribute("data-status", "ready");
+  await expect(rows.filter({ hasText: "Ruiz (2022)" })).toHaveAttribute("data-status", "ready");
+  expect(sourceCalls).toHaveLength(2);
+  expect(rankCalls).toHaveLength(2);
+
+  // A new thesis: the points are picked again, and no file is read again.
+  await page.keyboard.press("Escape");
+  await expect.poll(() => editorFocused(page)).toBe(true);
+  await page.keyboard.type("|e");
+  await expect(page.getByTestId("setup-assignment")).toBeFocused();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Control+A");
+  await page.keyboard.type("Remote work helps employers more than it helps new hires.");
+  await page.keyboard.press("Control+Enter");
+  await expect.poll(() => rankCalls.length).toBe(4);
+  expect(rankCalls[3]).toContain("helps employers more than it helps new hires");
+  await page.keyboard.type("|r");
   await expect(rows.filter({ hasText: "Chen (2023)" })).toHaveAttribute("data-status", "ready");
   await expect(rows.filter({ hasText: "Ruiz (2022)" })).toHaveAttribute("data-status", "ready");
   expect(sourceCalls).toHaveLength(2);
