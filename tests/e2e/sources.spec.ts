@@ -4,10 +4,11 @@
 
 import { test, expect, type Page } from "@playwright/test";
 import path from "node:path";
-import { editorFocused, startServer, stopServer } from "./helpers";
+import { editorFocused, startServer, stopServer, catchFileChoosers } from "./helpers";
 
 test.beforeAll(() => startServer());
 test.afterAll(() => stopServer());
+catchFileChoosers();
 
 const fixture = (name: string) => path.join("tests", "fixtures", name);
 
@@ -146,7 +147,8 @@ test("add, read, use and remove sources", async ({ page }) => {
   // was kept of the first reading. No source is sent in full again.
   const before = sourceCalls.length;
   const poolsBefore = poolCalls.length;
-  expect(poolsBefore).toBe(3);
+  // Each source was read in full once, the pasted notes (since removed) too.
+  expect(poolCalls.map((c) => JSON.parse(c).name)).toEqual(["chen-2023.txt", "ruiz-2022.pdf", "okafor-2021.docx", "Class notes"]);
   await cmd("e");
   await page.keyboard.press("Tab");
   await page.keyboard.press("Control+A");

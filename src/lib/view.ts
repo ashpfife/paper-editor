@@ -25,7 +25,20 @@ export type View = {
   sheet: boolean;
   /** Show the toolbar along the top. */
   toolbar: boolean;
+  /** Check spelling and grammar as you write. */
+  check: boolean;
+  /** Which English the checker expects. */
+  dialect: Dialect;
 };
+
+export type Dialect = "us" | "uk" | "au" | "ca" | "in";
+export const DIALECTS: { id: Dialect; label: string }[] = [
+  { id: "us", label: "American English" },
+  { id: "uk", label: "British English" },
+  { id: "ca", label: "Canadian English" },
+  { id: "au", label: "Australian English" },
+  { id: "in", label: "Indian English" },
+];
 
 export type Theme = "system" | "light" | "dark";
 export type DocFont = "book" | "times" | "georgia" | "sans";
@@ -80,6 +93,8 @@ export const DEFAULT_VIEW: View = {
   spacing: "comfortable",
   sheet: true,
   toolbar: true,
+  check: true,
+  dialect: "us",
 };
 
 const KEY = "paper-editor.view";
@@ -102,6 +117,8 @@ export function normalizeView(v: unknown): View {
     spacing: SPACINGS.some((x) => x.id === o.spacing) ? (o.spacing as LineSpacing) : d.spacing,
     sheet: typeof o.sheet === "boolean" ? o.sheet : d.sheet,
     toolbar: typeof o.toolbar === "boolean" ? o.toolbar : d.toolbar,
+    check: typeof o.check === "boolean" ? o.check : d.check,
+    dialect: DIALECTS.some((x) => x.id === o.dialect) ? (o.dialect as Dialect) : d.dialect,
   };
 }
 

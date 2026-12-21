@@ -40,7 +40,7 @@ test("toolbar, palette, guide, find and replace, exports, appearance", async ({ 
   await expect(page.getByTestId("picker")).toHaveCount(0);
 
   // ---- command palette: type, Enter
-  await page.keyboard.press("Control+k");
+  await page.keyboard.press("Control+Slash");
   await expect(page.getByTestId("palette")).toBeVisible();
   await page.keyboard.type("guide");
   await page.keyboard.press("Enter");

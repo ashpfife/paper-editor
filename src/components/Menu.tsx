@@ -2,11 +2,23 @@
 // move, Enter picks, Esc or a click elsewhere closes. Clicking an item keeps
 // the cursor in the draft.
 
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Icon, type IconName } from "./Icon";
 
 export type MenuItem =
-  | { kind?: "item"; label: string; icon?: IconName; shortcut?: string; onSelect: () => void; disabled?: boolean; testId?: string }
+  | {
+      kind?: "item";
+      label: string;
+      icon?: IconName;
+      shortcut?: string;
+      onSelect: () => void;
+      disabled?: boolean;
+      testId?: string;
+      /** Shows a tick: the current choice. */
+      checked?: boolean;
+      /** For the label (a font menu shows each font in itself). */
+      style?: CSSProperties;
+    }
   | { kind: "separator" }
   | { kind: "label"; label: string };
 
@@ -17,15 +29,19 @@ export function MenuButton({
   items,
   testId,
   align = "right",
+  className,
+  chevron = true,
 }: {
   /** Tooltip and accessible name. */
   label: string;
-  icon: IconName;
+  icon?: IconName;
   /** Shown beside the icon when there's room. */
   text?: string;
   items: MenuItem[];
   testId?: string;
   align?: "left" | "right";
+  className?: string;
+  chevron?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [index, setIndex] = useState(-1);
@@ -56,7 +72,7 @@ export function MenuButton({
     <div className="menu-wrap" ref={wrap}>
       <button
         type="button"
-        className={`tb-btn${open ? " on" : ""}`}
+        className={`tb-btn${open ? " on" : ""}${className ? ` ${className}` : ""}`}
         title={label}
         aria-label={label}
         aria-haspopup="menu"
@@ -68,9 +84,9 @@ export function MenuButton({
           setOpen((o) => !o);
         }}
       >
-        <Icon name={icon} />
+        {icon && <Icon name={icon} />}
         {text && <span className="tb-text">{text}</span>}
-        <Icon name="chevron" size={14} className="tb-chev" />
+        {chevron && <Icon name="chevron" size={14} className="tb-chev" />}
       </button>
       {open && (
         <div
@@ -96,20 +112,102 @@ export function MenuButton({
               <button
                 key={i}
                 type="button"
-                role="menuitem"
-                className={`menu-item${index === i ? " active" : ""}`}
+                role={it.checked === undefined ? "menuitem" : "menuitemradio"}
+                aria-checked={it.checked}
+                className={`menu-item${index === i ? " active" : ""}${it.checked ? " checked" : ""}`}
                 disabled={it.disabled}
                 data-testid={it.testId}
                 onMouseDown={(e) => e.preventDefault()}
                 onMouseEnter={() => setIndex(i)}
                 onClick={() => pick(i)}
               >
-                <span className="menu-icon">{it.icon && <Icon name={it.icon} size={16} />}</span>
-                <span className="menu-text">{it.label}</span>
+                <span className="menu-icon">
+                  {it.checked ? <Icon name="check" size={16} /> : it.icon && <Icon name={it.icon} size={16} />}
+                </span>
+                <span className="menu-text" style={it.style}>
+                  {it.label}
+                </span>
                 {it.shortcut && <span className="menu-key">{it.shortcut}</span>}
               </button>
             );
           })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * A toolbar button with a panel of its own below it (colours, a table size).
+ * The panel gets a close function; Esc or a click elsewhere closes it too.
+ */
+export function PopoverButton({
+  label,
+  icon,
+  text,
+  testId,
+  className,
+  align = "left",
+  children,
+  extra,
+  disabled,
+}: {
+  label: string;
+  icon?: IconName;
+  text?: string;
+  testId?: string;
+  className?: string;
+  align?: "left" | "right";
+  children: (close: () => void) => ReactNode;
+  /** Drawn inside the button after the icon (a colour bar). */
+  extra?: ReactNode;
+  disabled?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const wrap = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (!wrap.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        setOpen(false);
+      }
+    };
+    window.addEventListener("mousedown", onDown, true);
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      window.removeEventListener("mousedown", onDown, true);
+      window.removeEventListener("keydown", onKey, true);
+    };
+  }, [open]);
+  return (
+    <div className="menu-wrap" ref={wrap}>
+      <button
+        type="button"
+        className={`tb-btn${open ? " on" : ""}${className ? ` ${className}` : ""}`}
+        title={label}
+        aria-label={label}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        data-testid={testId}
+        disabled={disabled}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => setOpen((o) => !o)}
+      >
+        {icon && <Icon name={icon} />}
+        {text && <span className="tb-text">{text}</span>}
+        {extra}
+        <Icon name="chevron" size={14} className="tb-chev" />
+      </button>
+      {open && (
+        <div className={`menu popover menu-${align}`} role="dialog" aria-label={label} onMouseDown={(e) => {
+          // Keep the cursor in the draft, except in a text box.
+          if (!(e.target as HTMLElement).closest("input, textarea, select")) e.preventDefault();
+        }}>
+          {children(() => setOpen(false))}
         </div>
       )}
     </div>

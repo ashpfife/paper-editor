@@ -1,12 +1,19 @@
 // Everything you can do in Inkling, in one list. The toolbar, the command
-// palette (Ctrl+K), the guide (F1) and the desktop menu all name actions from
+// palette (Ctrl+/), the guide (F1) and the desktop menu all name actions from
 // here, so a label or shortcut is written once. App.tsx carries them out.
 
 import type { CommandId, Settings } from "../types";
 import type { IconName } from "../components/Icon";
+import type { FormatCommand } from "../editor/formatting";
 
 export type ActionId =
   | CommandId
+  | FormatCommand
+  | "link"
+  | "image"
+  | "check-next"
+  | "check-toggle"
+  | "check-settings"
   | "synonym-stronger"
   | "synonym-weaker"
   | "home"
@@ -43,7 +50,7 @@ export type ActionId =
   | "update-now"
   | "ai-key";
 
-export type ActionGroup = "Writing help" | "Your paper" | "Format" | "Get it out" | "View" | "App";
+export type ActionGroup = "Writing help" | "Your paper" | "Format" | "Insert" | "Get it out" | "View" | "App";
 
 export type ActionDef = {
   id: ActionId;
@@ -80,12 +87,48 @@ export const ACTIONS: ActionDef[] = [
 
   { id: "bold", label: "Bold", group: "Format", icon: "bold" },
   { id: "italic", label: "Italic", group: "Format", icon: "italic", keywords: "emphasis title" },
+  { id: "underline", label: "Underline", group: "Format", icon: "underline" },
+  { id: "strike", label: "Strikethrough", group: "Format", icon: "strike", keywords: "cross out" },
+  { id: "superscript", label: "Superscript", group: "Format", icon: "superscript", keywords: "exponent footnote" },
+  { id: "subscript", label: "Subscript", group: "Format", icon: "subscript", keywords: "chemistry" },
+  { id: "size-up", label: "Bigger text", group: "Format", icon: "plus", keywords: "font size increase larger" },
+  { id: "size-down", label: "Smaller text", group: "Format", icon: "minus", keywords: "font size decrease" },
+  { id: "clear-format", label: "Clear formatting", group: "Format", icon: "clearFormat", keywords: "remove plain reset" },
+  { id: "bullet-list", label: "Bulleted list", group: "Format", icon: "listBullet", keywords: "bullet points unordered" },
+  { id: "ordered-list", label: "Numbered list", group: "Format", icon: "listNumber", keywords: "numbers ordered steps" },
+  { id: "task-list", label: "Checklist", group: "Format", icon: "listCheck", keywords: "todo tasks checkbox" },
+  { id: "indent", label: "Indent more", group: "Format", icon: "indent", keywords: "tab nest" },
+  { id: "outdent", label: "Indent less", group: "Format", icon: "outdent", keywords: "unindent" },
+  { id: "align-left", label: "Align left", group: "Format", icon: "alignLeft" },
+  { id: "align-center", label: "Centre", group: "Format", icon: "alignCenter", keywords: "center align middle" },
+  { id: "align-right", label: "Align right", group: "Format", icon: "alignRight" },
+  { id: "align-justify", label: "Justify", group: "Format", icon: "alignJustify", keywords: "align both" },
+  { id: "quote", label: "Quote", group: "Format", icon: "quote", keywords: "blockquote block indent" },
   { id: "h1", label: "Title (Heading 1)", group: "Format", icon: "heading" },
   { id: "h2", label: "Heading 2", group: "Format", icon: "heading" },
   { id: "h3", label: "Heading 3", group: "Format", icon: "heading" },
   { id: "paragraph", label: "Normal text", group: "Format", icon: "file" },
   { id: "undo", label: "Undo", group: "Format", icon: "undo" },
   { id: "redo", label: "Redo", group: "Format", icon: "redo" },
+
+  { id: "link", label: "Link", group: "Insert", icon: "link", keywords: "hyperlink url web address" },
+  { id: "unlink", label: "Remove link", group: "Insert", icon: "unlink" },
+  { id: "image", label: "Picture", group: "Insert", icon: "image", keywords: "image photo figure" },
+  { id: "table-insert", label: "Table", group: "Insert", icon: "table", keywords: "grid rows columns" },
+  { id: "hr", label: "Horizontal line", group: "Insert", icon: "hr", keywords: "divider rule separator" },
+  { id: "page-break", label: "Page break", group: "Insert", icon: "pageBreak", keywords: "new page" },
+  { id: "table-row-above", label: "Table: row above", group: "Insert", icon: "table" },
+  { id: "table-row-below", label: "Table: row below", group: "Insert", icon: "table" },
+  { id: "table-col-left", label: "Table: column left", group: "Insert", icon: "table" },
+  { id: "table-col-right", label: "Table: column right", group: "Insert", icon: "table" },
+  { id: "table-row-delete", label: "Table: delete row", group: "Insert", icon: "table" },
+  { id: "table-col-delete", label: "Table: delete column", group: "Insert", icon: "table" },
+  { id: "table-header", label: "Table: header row on or off", group: "Insert", icon: "table" },
+  { id: "table-delete", label: "Table: delete table", group: "Insert", icon: "table" },
+
+  { id: "check-next", label: "Next spelling or grammar issue", group: "Your paper", icon: "spell", keywords: "spell check proofread typo" },
+  { id: "check-toggle", label: "Check spelling and grammar on or off", group: "Your paper", icon: "spell", keywords: "spell check proofread" },
+  { id: "check-settings", label: "Spelling language and dictionary", group: "Your paper", icon: "spell", keywords: "british american words" },
 
   { id: "export-docx", label: "Download as Word (.docx)", group: "Get it out", icon: "file", keywords: "export microsoft word docx submit" },
   { id: "export-pdf", label: "Save as PDF", group: "Get it out", icon: "download", keywords: "export pdf submit" },
@@ -140,7 +183,45 @@ export function keysFor(id: ActionId, s: Settings): string {
     case "replace":
       return IS_MAC ? "⌘+⌥+F" : "Ctrl+H";
     case "palette":
+      return `${MOD}+/`;
+    case "link":
       return `${MOD}+K`;
+    case "underline":
+      return `${MOD}+U`;
+    case "strike":
+      return `${MOD}+Shift+S`;
+    case "superscript":
+      return `${MOD}+.`;
+    case "size-up":
+      return `${MOD}+Shift+>`;
+    case "size-down":
+      return `${MOD}+Shift+<`;
+    case "clear-format":
+      return `${MOD}+\\`;
+    case "bullet-list":
+      return `${MOD}+Shift+8`;
+    case "ordered-list":
+      return `${MOD}+Shift+7`;
+    case "task-list":
+      return `${MOD}+Shift+9`;
+    case "quote":
+      return `${MOD}+Shift+B`;
+    case "indent":
+      return "Tab";
+    case "outdent":
+      return "Shift+Tab";
+    case "align-left":
+      return `${MOD}+Shift+L`;
+    case "align-center":
+      return `${MOD}+Shift+E`;
+    case "align-right":
+      return `${MOD}+Shift+R`;
+    case "align-justify":
+      return `${MOD}+Shift+J`;
+    case "page-break":
+      return `${MOD}+Enter`;
+    case "check-next":
+      return "F7";
     case "shortcuts":
       return "F1";
     case "focus":

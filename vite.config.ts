@@ -13,6 +13,10 @@ export default defineConfig({
   plugins: [react()],
   // One bundle on purpose: the app runs from this computer, not over a network.
   build: { chunkSizeWarningLimit: 4000 },
+  // The spelling and grammar checker (harper.js) loads its WebAssembly next to
+  // itself, so it's served as is, and its worker is an ES module.
+  optimizeDeps: { exclude: ["harper.js"] },
+  worker: { format: "es" },
   server: {
     port: clientPort,
     strictPort: true,

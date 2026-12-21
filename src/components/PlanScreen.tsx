@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { PARAGRAPH_TYPES, type ParagraphType } from "../../shared/api";
 import type { PlanEntry } from "../types";
 import { blankEntry, isBlank } from "../editor/paragraphs";
@@ -28,10 +29,9 @@ export function PlanScreen({
 }) {
   const [entries, setEntries] = useState<PlanEntry[]>(() => (plan.length ? plan.map((e) => ({ ...e })) : [blankEntry(0)]));
   const listRef = useRef<HTMLOListElement>(null);
+  // Drawn and focused at once (not a frame later), so the next keys typed land in the new place.
   const focusField = (index: number, field: Field = "idea") =>
-    requestAnimationFrame(() =>
-      listRef.current?.querySelector<HTMLElement>(`[data-index="${index}"][data-field="${field}"]`)?.focus(),
-    );
+    listRef.current?.querySelector<HTMLElement>(`[data-index="${index}"][data-field="${field}"]`)?.focus();
 
   // Blank paragraphs at the end aren't kept.
   const save = () => {
@@ -47,21 +47,23 @@ export function PlanScreen({
   const update = (i: number, patch: Partial<PlanEntry>) =>
     setEntries((all) => all.map((e, j) => (j === i ? { ...e, ...patch } : e)));
   const addAfter = (i: number) => {
-    setEntries((all) => [...all.slice(0, i + 1), blankEntry(i + 1), ...all.slice(i + 1)]);
+    flushSync(() => setEntries((all) => [...all.slice(0, i + 1), blankEntry(i + 1), ...all.slice(i + 1)]));
     focusField(i + 1);
   };
   const remove = (i: number) => {
-    setEntries((all) => (all.length > 1 ? all.filter((_, j) => j !== i) : [blankEntry(0)]));
+    flushSync(() => setEntries((all) => (all.length > 1 ? all.filter((_, j) => j !== i) : [blankEntry(0)])));
     focusField(Math.max(0, i - 1));
   };
   const move = (i: number, by: -1 | 1, field: Field) => {
     const to = i + by;
     if (to < 0 || to >= entries.length) return;
-    setEntries((all) => {
-      const next = [...all];
-      [next[i], next[to]] = [next[to], next[i]];
-      return next;
-    });
+    flushSync(() =>
+      setEntries((all) => {
+        const next = [...all];
+        [next[i], next[to]] = [next[to], next[i]];
+        return next;
+      }),
+    );
     focusField(to, field);
   };
 

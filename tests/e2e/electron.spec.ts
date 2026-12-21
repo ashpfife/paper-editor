@@ -49,6 +49,13 @@ test("desktop app: write, pop out, restart", async () => {
   await win.keyboard.type("Remote work moves the cost of an office onto workers.");
   await expect(win.getByTestId("status-words")).toContainText("10 words");
 
+  // The spelling and grammar check runs in the built app, offline.
+  await win.keyboard.type(" They recieve nothing.");
+  await expect(win.locator(".lint-spelling", { hasText: "recieve" })).toHaveCount(1, { timeout: 30_000 });
+  await win.locator(".lint-spelling").click();
+  await win.getByTestId("check-fix").first().click();
+  await expect(win.getByTestId("editor")).toContainText("They receive nothing.");
+
   // The chat pops out into a real window of the app.
   await win.keyboard.type("|c");
   const [chatWin] = await Promise.all([app.waitForEvent("window"), win.getByTestId("chat-pop").click()]);
@@ -71,7 +78,7 @@ test("desktop app: write, pop out, restart", async () => {
   // It starts on the home screen, with the paper listed and picked; Enter opens it.
   await expect(win.getByTestId("home")).toBeVisible({ timeout: 30_000 });
   await expect(win.getByTestId("home-doc")).toHaveCount(1);
-  await expect(win.getByTestId("home-doc")).toContainText("10 words");
+  await expect(win.getByTestId("home-doc")).toContainText("13 words");
   await expect(win.getByTestId("home-doc")).toHaveClass(/active/);
   await win.getByRole("listbox", { name: "Papers" }).press("Enter");
   await expect(win.getByTestId("editor")).toContainText("Remote work moves the cost");

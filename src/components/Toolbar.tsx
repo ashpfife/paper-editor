@@ -1,10 +1,11 @@
-// The bar along the top: your papers on the left, formatting in the middle,
-// the writing helpers and tools on the right. Every button names its keys in
+// The bar along the top: your papers on the left, the writing helpers in the
+// middle, getting it out and the rest on the right. Formatting is in the row
+// below it (FormatBar). Every button names its keys in
 // its tooltip, so the keyboard is easy to learn from here. Clicking a button
 // keeps the cursor where it was in the draft.
 
 import type { MouseEvent, ReactNode } from "react";
-import { useEditorState, type Editor } from "@tiptap/react";
+import type { Editor } from "@tiptap/react";
 import type { Settings } from "../types";
 import { ACTION_BY_ID, keysFor, MOD, type ActionId } from "../lib/actions";
 import { Icon, Mark, type IconName } from "./Icon";
@@ -34,20 +35,6 @@ export function Toolbar({
   desktop: boolean;
   onAction: (id: ActionId) => void;
 }) {
-  const fmt = useEditorState({
-    editor,
-    selector: ({ editor: e }) =>
-      e
-        ? {
-            bold: e.isActive("bold"),
-            italic: e.isActive("italic"),
-            level: ([1, 2, 3] as const).find((l) => e.isActive("heading", { level: l })) ?? 0,
-            undo: e.can().undo(),
-            redo: e.can().redo(),
-          }
-        : null,
-  });
-
   const tip = (id: ActionId, label = ACTION_BY_ID[id].label) => {
     const k = keysFor(id, settings);
     return k ? `${label}  (${k})` : label;
@@ -70,13 +57,6 @@ export function Toolbar({
     </button>
   );
 
-  const headingLabel = ["Normal text", "Title", "Heading", "Subheading"][fmt?.level ?? 0];
-  const headingItems: MenuItem[] = [
-    { label: "Normal text", icon: "file", shortcut: keysFor("paragraph", settings), onSelect: () => onAction("paragraph") },
-    { label: "Title (Heading 1)", icon: "heading", shortcut: keysFor("h1", settings), onSelect: () => onAction("h1") },
-    { label: "Heading 2", icon: "heading", shortcut: keysFor("h2", settings), onSelect: () => onAction("h2") },
-    { label: "Heading 3", icon: "heading", shortcut: keysFor("h3", settings), onSelect: () => onAction("h3") },
-  ];
   const exportItems: MenuItem[] = [
     { label: "Word document (.docx)", icon: "file", onSelect: () => onAction("export-docx"), testId: "export-docx" },
     { label: desktop ? "PDF…" : "PDF (print to PDF)…", icon: "download", onSelect: () => onAction("export-pdf"), testId: "export-pdf" },
@@ -120,15 +100,6 @@ export function Toolbar({
             {saved ? "Saved" : "Saving…"}
           </span>
         </div>
-      </div>
-
-      <div className="tb-group tb-format" aria-label="Formatting">
-        {btn("undo", "undo", { disabled: !fmt?.undo })}
-        {btn("redo", "redo", { disabled: !fmt?.redo })}
-        <span className="tb-sep" />
-        <MenuButton label={`Text style: ${headingLabel}`} icon="heading" text={headingLabel} items={headingItems} align="left" testId="tb-style" />
-        {btn("bold", "bold", { on: !!fmt?.bold })}
-        {btn("italic", "italic", { on: !!fmt?.italic })}
       </div>
 
       <div className="tb-group tb-help" aria-label="Writing help">

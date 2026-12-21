@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import { test, type Page } from "@playwright/test";
 import { spawn, type ChildProcess } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
@@ -82,4 +82,15 @@ export async function tabTo(page: Page, testId: string) {
     await page.keyboard.press("Tab");
   }
   throw new Error(`could not Tab to ${testId}`);
+}
+
+/**
+ * Playwright only catches file pickers once something listens for them, and
+ * turning that on takes a moment (longer with the checker's worker running).
+ * Listen from the start, so a picker opened right after `waitForEvent` is caught.
+ */
+export function catchFileChoosers() {
+  test.beforeEach(({ page }) => {
+    page.on("filechooser", () => {});
+  });
 }

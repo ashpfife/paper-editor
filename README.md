@@ -1,12 +1,66 @@
-# Paper Editor
+# Inkling
 
-A keyboard-first writing editor for class papers. You write the paper; the
-editor helps when you need a word or are stuck on what to say next. It never
-inserts a full sentence.
+**A hint when you're stuck. The writing stays yours.**
+
+Inkling is a writing app for papers and everything else you'd write in Word or
+Google Docs. It has the tools you expect: fonts, sizes, lists, tables, pictures,
+links, and spelling and grammar checking. It also has a quiet helper for the
+moments you're stuck: a better word, a way to start the next sentence, which
+direction to take next. It never writes your sentences for you.
 
 It runs on your own computer, as a desktop app or in your browser. Your papers
-stay on your computer. The text the AI needs is sent to Anthropic
-(the company behind Claude), using your own API key.
+stay on your computer. The spelling and grammar check runs on your computer
+too. Only the text the AI helper needs is sent to Anthropic (the company behind
+Claude), with your own API key, and only when you ask for help.
+
+![The Inkling mark: an ink drop with a caret and a spark](public/icon.png)
+
+## What it does
+
+**A full word processor**
+
+- **Fonts and sizes:** 13 fonts (Charter, Georgia, Times New Roman, Arial,
+  Calibri, Garamond and more) and any size from 4 to 200 pt, for any text you
+  select. `Ctrl+Shift+>` / `<` make selected text bigger or smaller.
+- **Styles:** Normal, Title, Heading 1–3 and Quote, plus bold, italic,
+  underline, strikethrough, superscript and subscript.
+- **Colour:** text colour and highlighter, with a palette or any custom colour.
+- **Paragraphs:** align left, centre, right or justify; line spacing; indent;
+  first-line indents.
+- **Lists:** bulleted, numbered and checklists, nested with Tab and Shift+Tab.
+  Typing `- `, `* ` or `1. ` at the start of a line starts one.
+- **Insert:** links (`Ctrl+K`), pictures (pick, paste or drop them in, then
+  resize by the corners), tables (pick a size, Tab moves between cells, add or
+  remove rows and columns), horizontal lines and page breaks (`Ctrl+Enter`).
+- **Spelling and grammar:** red underlines for spelling, blue for grammar.
+  Click or right-click one for suggestions, *Ignore*, or *Add to dictionary*.
+  `F7` jumps to the next one. Choose American, British, Canadian, Australian
+  or Indian English in Settings → Spelling & grammar. It runs offline, on your
+  computer, so nothing you write is sent anywhere to be checked.
+- **Find and replace** (`Ctrl+F`, `Ctrl+H`), undo and redo, word count, and
+  a focus mode that hides everything but the page.
+- **Export** to Word (.docx), PDF, Markdown or plain text. The Word export
+  keeps fonts, sizes, colours, highlights, lists, checklists, tables, links,
+  pictures, alignment and page breaks. Copying as rich text pastes cleanly
+  into Word and Google Docs.
+
+**Help when you're stuck** (press `|`, then a letter)
+
+- `| s`: synonyms for a word, or better wordings for a phrase.
+- `| o`: three ways to start the next sentence, which you then finish yourself.
+- `| n`: three directions for what to say next.
+- `| c`: a chat about your paper that answers from your own sources, with quotes.
+- `| r`: your sources (PDFs, Word files, text, photos of pages), read in full.
+- `| l`: a plan for each paragraph.
+
+**Easy to find your way around**
+
+- A toolbar and formatting bar for everything, with the shortcut in each tooltip.
+- `Ctrl+/` opens the command palette: type what you want to do.
+- `F1` opens the guide, which lists every shortcut.
+- A home screen with your papers: search, duplicate, delete (with undo), and backups.
+- Light and dark themes, zoom, adjustable margins, and pop-out windows for the
+  chat and side panel.
 
 ## Get started
 
@@ -15,36 +69,45 @@ stay on your computer. The text the AI needs is sent to Anthropic
 Download the installer for your computer from the
 [Releases page](https://github.com/ashpfife/paper-editor/releases/latest):
 
-- **Windows:** `Paper-Editor-Setup-….exe`. Run it; it installs in a few
-  seconds and adds Paper Editor to the Start menu and the desktop. The app
-  isn't signed with a paid certificate, so Windows may say it protected your
-  PC: click *More info* → *Run anyway*.
-- **Mac:** the `.dmg` for your Mac (`arm64` for Apple silicon, M1 and later;
-  `x64` for older Intel Macs). Drag Paper Editor to Applications. The first
-  time, right-click it → *Open* → *Open*. If macOS says it is damaged, run
-  `xattr -cr "/Applications/Paper Editor.app"` in Terminal once.
+- **Windows:** `Inkling-Setup-….exe`. Run it. It installs in a few seconds
+  and adds Inkling to the Start menu and the desktop. The app isn't signed with
+  a paid certificate, so Windows may say it protected your PC: click *More
+  info* → *Run anyway*.
+- **Mac:** the `.dmg` for your Mac: `arm64` for Apple silicon (M1 and later),
+  `x64` for older Intel Macs. Drag Inkling to Applications. The first time,
+  right-click it → *Open* → *Open*. If macOS says it is damaged, run
+  `xattr -cr /Applications/Inkling.app` in Terminal once.
 - **Linux:** the `.AppImage`. Make it executable (`chmod +x`) and run it.
 
-Nothing else is needed (no Node.js). Then add your API key: click **demo AI ·
-add key** in the bottom bar, paste the key under **AI** and press Enter (see
-below for getting a key). The desktop app and the browser version share the
-key and AI settings.
+Nothing else is needed (no Node.js). To use the AI helper, add your API key:
+click **demo AI · add key** in the bottom bar, paste the key under **AI**, and
+press Enter (see [the browser version](#the-browser-version) for how to get a
+key). Without a key everything else works, and the helper runs in demo mode
+with sample answers.
 
-**Moving papers between the browser version and the app.** Each keeps its own
-papers. In the one that has them, open Settings (`|` then `,`) → **Your
-papers** → **Save a backup of all papers**. In the other, **Restore from a
-backup…** and pick that file. Restoring only adds: a paper already there is
-kept unless the backup's copy is newer. A backup now and then is a good idea
-anyway.
+### Updating: one click
 
-The desktop app opens on a home screen listing your papers (with word counts
-and when each was last edited): pick one with the arrow keys and Enter, or
-click it, or start a new paper. It also has **Restore from a backup…**, for
-bringing papers in on first use.
+The desktop app checks for a new version when it starts and every few hours.
+When there is one, an **Update** button appears in the toolbar. Click it, then
+**Update now**: Inkling downloads the new version, closes, installs it and opens
+again, with your papers, settings and key all kept. You can also check any time
+in Settings → Updates, or from the menu (Help → Check for Updates…; on a Mac,
+Inkling → Check for Updates…).
 
-In the desktop app, chat and side panel pop-outs are ordinary windows, and the
-ones you had popped out open again, where you left them, next time. Right-click
-a misspelled word for suggestions.
+- **Windows** and **Linux** install the new version in place.
+- **Mac:** the new version is swapped in when Inkling closes. If the app is
+  running from the disk image instead of Applications, the download page
+  opens instead.
+- **Coming from Paper Editor 0.1.x?** Those versions can't update themselves.
+  Install Inkling 0.2.0 from the Releases page once (it keeps your papers and
+  settings). Every update after that is one click.
+
+### Moving papers between the browser and the app
+
+Each keeps its own papers. In the one that has them, open Settings → **Your
+papers** → **Save a backup of all papers**. In the other, use **Restore from a
+backup…** and pick that file. Restoring only adds papers: if a paper is already
+there, it's kept, unless the backup's copy is newer.
 
 ### The browser version
 
@@ -52,226 +115,183 @@ You need two things:
 
 1. **Node.js 22 or newer.** Download the LTS version from
    [nodejs.org](https://nodejs.org) and install it with the default options.
-2. **An Anthropic API key** (for the AI). Make an account at
+2. **An Anthropic API key**, for the AI helper. Make an account at
    [platform.claude.com](https://platform.claude.com), add some credit, and
    create a key under *Settings → API keys*. You pay Anthropic for what you
-   use, usually a few cents a session (see [Cost](#sources)). Without a key the
-   app still runs, in **demo mode** with canned sample answers.
+   use, usually a few cents a session (see [Cost](#cost)).
 
 Then:
 
 1. **Download this project.** On GitHub, click the green **Code** button, then
-   **Download ZIP**, and unzip it somewhere you'll find it again (for example
-   Documents). Or, if you use git: `git clone` it.
+   **Download ZIP**, and unzip it somewhere you'll find it again. Or use
+   `git clone`.
 2. **Start it.**
-   - **Windows:** double-click **`Start Paper Editor.bat`**. If Windows says it
+   - **Windows:** double-click **`Start Inkling.bat`**. If Windows says it
      protected your PC, click *More info* → *Run anyway*.
-   - **Mac:** double-click **`Start Paper Editor.command`**. If macOS says it
-     can't be opened, right-click it → *Open* → *Open*. (Or open Terminal in
-     the folder and run `npm start`.)
-   - **Linux:** run `./start.sh` (or `npm start`) in the folder.
+   - **Mac:** double-click **`Start Inkling.command`**. If macOS says it can't
+     be opened, right-click it → *Open* → *Open*.
+   - **Linux:** run `./start.sh` in the folder.
 
    The first start installs what the app needs and builds it, which takes a
-   minute or two. After that it starts in a few seconds. A window stays open
-   while the app runs: **keep it open while you write**, and close it to stop.
-   Your browser opens the app at http://localhost:8787.
-3. **Add your API key.** Click **demo AI · add key** in the bottom bar (or
-   press `|` then `,` for Settings), paste the key under **AI** and press
-   Enter. It is checked with Anthropic straight away. The key is kept only on
-   your computer, in `.paper-editor/settings.json` in your home folder, and
-   sent only to Anthropic.
+   minute or two. After that it starts in a few seconds. Keep the window that
+   opens while you write, and close it to stop. Your browser opens Inkling at
+   http://localhost:8787.
+3. **Add your API key.** Click **demo AI · add key** in the bottom bar, paste
+   the key under **AI**, and press Enter. The key is kept only on your
+   computer, in `.paper-editor/settings.json` in your home folder, and is sent
+   only to Anthropic.
 
-To update to a newer version, download it again and start it the same way:
-your key, settings and papers are kept (papers live in the browser, so use the
-same browser).
+To update the browser version, download it again and start it the same way.
 
-### Settings → AI: the model for each task
+## Privacy
 
-Each job the AI does can use its own model: synonyms and antonyms, rewording a
-phrase, openers, what next, requirement checking, reading the assignment,
-reading sources, and chat. The defaults are **Claude Haiku 5.5** for synonyms
-(a quick word lookup with a 2-second limit) and **Claude Sonnet 5.5** for
-everything that needs judgment. You can pick Haiku, Sonnet, Opus or Fable for
-any task, or type any other model id. Bigger models cost more and are slower;
-on the quick commands (synonyms 2 s, openers 3 s, next 4 s, rewording 6 s) a
-slow model can run out of time, and then nothing appears. "Check key and
-models" tests the key and every chosen model (free; no tokens used).
+- Your papers are saved on your computer: in the app's own storage, or in the
+  browser's storage for the browser version.
+- The spelling and grammar check ([Harper](https://writewithharper.com)) runs
+  entirely on your computer. Your writing is never sent anywhere to be checked.
+- The AI helper sends only what each request needs (for example, the
+  paragraph you're in, your thesis, and your sources) to Anthropic, using
+  your own key, and only when you ask for help.
+- The desktop app checks GitHub for new versions. That sends no data about you
+  or your writing.
 
-### For developers
+## Shortcuts
 
-```powershell
+`Ctrl` is `⌘` on a Mac. Press `F1` in the app for the full list. The writing
+helper's trigger and letters can be changed in Settings → Keys.
+
+| Keys | Does |
+| --- | --- |
+| `Ctrl+B` / `Ctrl+I` / `Ctrl+U` | Bold / italic / underline |
+| `Ctrl+Shift+S` | Strikethrough |
+| `Ctrl+.` | Superscript |
+| `Ctrl+Shift+>` / `Ctrl+Shift+<` | Bigger / smaller text (the selection, or the whole page when nothing is selected) |
+| `Ctrl+\` | Clear formatting |
+| `Ctrl+Shift+8` / `7` / `9` | Bulleted / numbered list / checklist |
+| `Tab` / `Shift+Tab` | Indent / outdent (in a list, nest; in a table, next / previous cell) |
+| `Ctrl+Shift+L` / `E` / `R` / `J` | Align left / centre / right / justify |
+| `Ctrl+Shift+B` | Quote |
+| `Ctrl+K` | Insert or edit a link (`Ctrl+click` opens one) |
+| `Ctrl+Enter` | Page break |
+| `F7` | Next spelling or grammar issue |
+| `Ctrl+F` / `Ctrl+H` (`⌘+⌥+F` on a Mac) | Find / find and replace |
+| `Ctrl+/` | Command palette |
+| `Ctrl+=` / `Ctrl+-` / `Ctrl+0` | Zoom in / out / reset |
+| `F1` | The guide |
+| `\|` then a letter | The writing helper (see below) |
+
+### The writing helper
+
+Press the trigger (`|` by default), then a letter. A hint at the cursor lists them.
+
+| Keys | Does |
+| --- | --- |
+| `\| s` / `\| s >` / `\| s <` | Synonyms / stronger / weaker. For a highlighted phrase (2–40 words), better wordings instead |
+| `\| a` | Antonyms (`>` and `<` work too) |
+| `\| n` | What next: three directions. Nothing is inserted |
+| `\| o` | Three sentence openers (4–8 words). A number inserts one; you finish the sentence |
+| `\| c` | Chat about your paper, on the left (Esc goes back to writing) |
+| `\| r` | Sources: the sources folder, add files, paste text, see each source's points |
+| `\| l` | Paragraph plan: a type, idea, goal and notes for each paragraph |
+| `\| p` | Show or hide the side panel |
+| `\| d` | Your papers |
+| `\| e` | Edit the setup (assignment, thesis, points, sources folder) |
+| `\| ,` | Settings |
+| `\| \|` | Type a `\|` |
+
+In the picker: `1`–`5` accept, the arrow keys and Tab move, Enter accepts, and
+Esc closes. Any other key closes it and is typed. One `Ctrl+Z` undoes a
+replacement.
+
+## Sources
+
+Give each paper the reading it draws on, so the helper works from what your
+sources actually say.
+
+- **A folder (easiest).** A new paper's setup offers a folder for its
+  sources. Drop PDFs, Word files (.docx), text, Markdown or images in it.
+  Inkling checks the folder every 3 seconds and reads new or changed files.
+- **Pick or paste.** `| r` → "Add files" or "Paste text".
+
+Each source is read in full once (up to about 250,000 characters). Up to 30
+passages are kept, each with a quote checked word for word against the source,
+with page numbers for PDFs. The 8 that best fit your thesis and points are
+shown in the side panel. Change the thesis and the 8 are picked again from the
+kept passages, without reading the source again.
+
+Photos of pages and scanned PDFs are read from the picture. They're marked
+"read from a picture": check a quote against the page before you cite it.
+
+## Cost
+
+Help with a word or a sentence opener costs a fraction of a cent. Reading a
+typical article costs well under $0.05; a very long source about $0.15–0.25,
+once. A chat message with a few articles costs a cent or two. The spelling and
+grammar check is free and offline.
+
+## Settings → AI: a model for each task
+
+Each job the helper does can use its own model. By default, synonyms use
+**Claude Haiku 5.5** (quick, with a 2-second limit), and everything that needs
+judgment uses **Claude Sonnet 5.5**. You can choose Haiku, Sonnet, Opus or
+Fable for any task. Bigger models cost more and are slower, and on the quick
+commands a slow model can run out of time. "Check key and models" tests your
+choices for free.
+
+## For developers
+
+```bash
 npm install
 npm run dev       # Vite on http://localhost:5173 with hot reload, API server on 8787
 ```
 
-The API key can also come from `.env` (copy `.env.example`); a key saved in
-Settings takes its place. `npm start` is the one-port production run the start
-files use (`scripts/start.mjs`): it installs, builds when the code changed,
-then serves the built app and the API together. `PORT=…` picks another port;
-`AI_MODE=mock` forces demo mode; `PAPER_EDITOR_CONFIG=…` moves the settings file.
+The API key can also come from `.env` (copy `.env.example`). `npm start` is the
+one-port production run that the start files use. `AI_MODE=mock` forces demo
+mode.
 
 **The desktop app** (Electron, `electron/main.mjs`) runs the same server inside
-the app on `127.0.0.1:47615` and shows the built client from it.
+the app, on `127.0.0.1:47615`.
 
-```powershell
+```bash
 npm run electron         # build, then run the app from this folder
-npm run dist:win         # build the Windows installer into release/ (dist:mac, dist:linux too)
 ```
 
-`scripts/build-electron.mjs` builds the client and bundles the server into
-`electron-dist/server.mjs`, so the packaged app needs no `node_modules`. To
-publish a release, bump the version and push the tag (`npm version patch` then
-`git push --follow-tags`): `.github/workflows/release.yml` builds all three
-installers and attaches them to a GitHub release. `scripts/make-icon.mjs`
-redraws `build/icon.png`.
+```bash
+npm run dist:win         # the Windows installer, into release/ (dist:mac and dist:linux too)
+```
 
-## Sources
+**Publishing a release.** Bump `version` in `package.json` and push a tag to
+match (`git tag v0.2.1 && git push --tags`). `.github/workflows/release.yml`
+builds all three installers and the update files (`latest.yml`,
+`latest-linux.yml`, the Mac `.zip`s), and attaches them to a GitHub release.
+Installed copies then offer the update.
 
-Give each paper the reading it draws on, so next, openers and the side panel
-work from what your sources actually say rather than from the thesis alone.
+### Tests
 
-- **Folder (easiest).** A new paper's setup offers a folder such as
-  `Documents\Paper Editor Sources\Paper 2026-12-07 1430` (change it to any
-  full path). Drop PDFs, Word (.docx), text, Markdown or images (PNG, JPG,
-  WebP, GIF) in it. The app
-  checks the folder every 3 seconds: new files are read, changed files are read
-  again, and files you take out leave the list. `T r` → top row opens the
-  folder in Explorer (or gives an older paper a folder).
-- **Pick or paste.** `T r` → "Add files" or "Paste text"; setup also has an
-  "Add source files…" button.
-
-Each source is read in full once (up to about 250,000 characters). That
-reading keeps up to 30 of its passages, each with a quote that is checked word
-for word against the source and its page for PDFs. From those, the 8 that best
-fit your thesis and points are picked: you get a summary and up to 8 points,
-each marked with which of your points it supports or whether it challenges your
-thesis. Change the thesis or points and the 8 are picked again from the kept
-passages; the source itself is not read again (only if its file changes).
-
-**Pictures.** Photos or screenshots of pages, slides, charts and tables, and
-scanned PDFs (no text in them), are read by Sonnet from the picture itself.
-Images are scaled down to 1568 px on the longest side first. Scanned PDFs can
-be up to 100 pages and 20 MB; split bigger ones. There's no text to check the
-quotes against, so these readings are marked "read from a picture": check a
-quote against the page before you cite it. iPhone HEIC photos need exporting
-as JPG. Old `.doc` files need saving as `.docx`.
-
-**Cost.** Sonnet 5.5 costs $2 per million input tokens and $10 per million
-output. A long source (250,000 characters, about 60,000–80,000 tokens) costs
-roughly $0.15–0.25 per reading; a typical article well under $0.05. A photo is
-about 1,500 tokens (under $0.01); a 20-page scanned PDF about $0.10. Changing
-the thesis or points only re-picks from the kept passages: a few thousand
-tokens per source, about a cent, however long the source is. Folder sync itself
-makes no model calls.
-
-## Chat
-
-`T c` opens a chat on the left. Each message sends Sonnet 5.5 your assignment,
-thesis, points, requirements, the draft as it is now, and every source in full
-(images and scanned PDFs as pictures; up to about 200,000 tokens of sources, past
-which the rest go as their key points). It answers from your sources with
-citations and exact quotes, gives feedback on the draft and argument, and says
-when your sources don't cover something. It writes example sentences when you
-ask (topic sentences, ways into a quote, transitions, a sharper version of one
-of yours), with figures cited from your sources, but not whole paragraphs or
-the essay.
-
-Each paper keeps its own chat. The sources are cached between messages, so a
-follow-up costs about a tenth as much for them as the first message (the cache
-lasts 5 minutes between messages). With a few articles a message costs a cent
-or two; with a stack of long sources, the first message can be $0.20–0.40.
-
-## Commands
-
-Press the trigger (default `|`), then a letter. A hint at the cursor lists them.
-
-| Keys | Does |
-| --- | --- |
-| `T s` / `T s >` / `T s <` | Synonyms / stronger / weaker. A highlighted phrase (two words or more, up to 40) gets rewordings instead: the same job in the sentence, cleaner or a better fit for your thesis and the paragraph's plan, from Sonnet in about 1–2 s (`>` more forceful, `<` more measured). Then highlight the words (Shift+arrows, then Enter; or drag or double-click with the mouse, which runs at once). Enter with nothing highlighted uses the word before the cursor or a `[bracketed phrase]`. Text already highlighted before `T s` is used straight away. Esc cancels |
-| `T a` | Antonyms, the same way (`>` and `<` work too) |
-| `T n` | What next: three directions. A number sets the active direction (shown in the status bar; nothing is inserted) |
-| `T o` | Three sentence openers (4–8 words). A number inserts one; you finish the sentence |
-| `T p` | Show or hide the side panel |
-| `T d` | Document list (arrow keys, Enter; "New document" at the top) |
-| `T r` | Sources: the folder, add files, paste text, open one to see its points (Delete twice removes) |
-| `T l` | Paragraph plan: for each paragraph, a type (Introduction, Body, Background, Counterargument, Rebuttal, Transition, Conclusion, Other), its Idea, its Goal, and a large Info box (evidence, quotes, figures, notes). Tab moves, Shift+Tab from Idea reaches the type, Alt+Enter adds a paragraph, Alt+↑/↓ moves one, Esc saves. The side panel shows the plan for the paragraph your cursor is in; next, openers and the chat follow it |
-| `T c` | Chat about your paper, on the left. Enter sends, Shift+Enter new line, Esc back to writing (twice hides it), Ctrl+L new chat, Ctrl+. stops a reply |
-| `T e` | Edit setup (assignment, thesis, points, sources folder) |
-| `T ,` | Settings: your API key and the model for each task, remap keys, page options, copy as rich text, download Markdown, export the usage log |
-| `T T` | Type one literal trigger character |
-
-In the picker: `1`–`5` accept, arrows / Tab move, Enter accepts, Esc closes,
-and any other key closes it and is typed. Typing while a request is pending
-cancels it. One Ctrl+Z undoes a replacement.
-
-## Page view
-
-| Keys | Does |
-| --- | --- |
-| `Ctrl+=` / `Ctrl+-` / `Ctrl+0` (or Ctrl+wheel) | Zoom the page, 50%–200%: text and page width together. Also the `− 100% +` buttons in the status bar (click the number for 100%) |
-| `Ctrl+Shift+>` / `Ctrl+Shift+<` | Text size, 13–32 px, keeping the page width (more or fewer words per line). Also the `A 19px A` buttons (click the number to reset) |
-| `Tab` / `Shift+Tab` | Indent the paragraph the cursor is in (or every paragraph you've highlighted): first Tab indents the first line, more Tabs move the whole paragraph in (up to 4 steps). Shift+Tab takes it back out; Ctrl+Z undoes one step |
-| Drag the left or right edge of the text | Change the page's margins: both sides move together, so the text stays centred (320–1600 px of text). A faint line shows the edge when you point at it; double-click it to reset. Also Settings → Page → Page width |
-| Scrolling | No scroll bars in the way: a thin, see-through, frosted bar appears only while you scroll, then fades. Point at the right edge of anything that scrolls to bring it up and drag it |
-| **Pop out ⧉** (top of the chat or side panel) | Opens it in its own window: put it anywhere, on another monitor, at any size. It stays live (the panel follows your cursor, replies stream in), and `T c` brings the chat window forward with the cursor in it. **Dock** or closing that window puts it back beside the page. Each window opens where you last left it. If nothing opens, allow pop-ups for the app's address in your browser |
-| Drag the edge of the chat or side panel | Make it wider or narrower (the page always keeps about 340 px). Or Tab to the edge and use ←/→ (Shift for bigger steps); double-click or Enter puts it back |
-
-Settings (`T ,`) → Page has "Indent the first line of every paragraph" (as
-most papers want) and a button that resets zoom, text size and widths. Zoom,
-text size, widths and that setting are remembered on this computer for every
-paper; each paragraph's own indent is saved with the paper, and copying as rich
-text carries indents into Word or Google Docs (0.5 inch steps).
-
-## Tests
-
-```powershell
-npm test            # Vitest: command parser, target resolver, settings validation
-npm run test:e2e    # Playwright: the spec's acceptance script, sources, the sources folder
+```bash
+npm test            # Vitest: unit tests, including formatting and the Word, Markdown and text exports
 npm run typecheck
+npm run test:e2e    # Playwright: the app in a browser, and the desktop app
 ```
 
-The acceptance test uses your installed Microsoft Edge (no browser download)
-and starts its own API server in mock mode on port 8790, which it kills for
-step 14. Its sources folders go in a temp folder, not your Documents. Set
-`PW_CHANNEL=chrome` to use Chrome instead.
+The e2e tests start their own API server in demo mode. They use your installed
+Microsoft Edge; set `PW_CHANNEL=chrome` for Chrome, or `PW_EXECUTABLE` for any
+Chromium. `tests/e2e/electron.spec.ts` starts the desktop app (after
+`npm run electron:build`).
 
-`tests/e2e/electron.spec.ts` starts the desktop app itself (after `npm run
-electron:build`), in demo mode with its own storage; set
-`PAPER_EDITOR_EXE` to a packaged `Paper Editor.exe` to test that instead.
+### Layout
 
-## Layout
-
-- `src/commands/` — the command registry, the key parser (a pure state machine) and the target resolver
-- `src/editor/controller.ts` — runs commands inside TipTap/ProseMirror; the trigger never enters the document
-- `src/components/` — command popups, side panel, setup, document list, settings
-- `src/lib/` — IndexedDB/localStorage storage and the API client (time limits, cancel on typing, synonym cache)
-- `src/lib/extract.ts`, `src/lib/useSources.ts` — text from PDF/Word/text files in the browser (images and scanned PDFs kept as pictures); the reading queue and folder sync
-- `scripts/bench-sources.ts` — compares the two-stage reading with the older one-request reading (the whole source against each thesis, still at `/api/source`) on real files; needs a key
-- `tests/fixtures/` — source files for the tests; `make-fixtures.mjs` and `make-image-fixtures.mjs` regenerate them
-- `server/` — Hono server: `llm.ts` (the one provider wrapper), `prompts.ts` (all prompts), `handlers.ts` (no-prose checks, one retry, time limits), `mock.ts` (demo mode), `folders.ts` (the sources-folder routes, answered only for localhost JSON requests)
-- `shared/` — request/response types and the length rules, used by both sides
-- `electron/main.mjs` — the desktop app: starts the server, the window, pop-out windows, menus, spelling suggestions
-
-## Where this differs from the spec
-
-- **A model per task, not one.** The spec names a single fast model. Each task
-  can now use its own (Settings → AI); by default synonyms keep
-  Haiku 5.5; the commands that need judgment use Sonnet 5.5, which measured
-  about as fast here (next 2.0–2.3 s, openers about 1 s median).
-- **Sources** (`T r`, the folder, the panel's picks) are an addition to the spec.
-- **No `temperature` for synonyms.** Claude Haiku 5.5 rejects non-default
-  sampling values, so the low-temperature rule is replaced by thinking off,
-  `effort: "low"` and server-side filtering.
-- **Synonyms and openers ask for JSON in the prompt instead of using structured
-  outputs.** Measured on Haiku 5.5, structured outputs added about 0.5 s per call
-  (median 1.4 s vs 0.94 s). The reply is still checked against the same zod
-  schema, and a bad one gets the one retry. Next, coverage and setup keep
-  structured outputs: they have 4–8 s and nested schemas.
-- **The server opens its API connection at start-up** (a free model lookup), so
-  the first command doesn't pay about 0.8 s for connection setup.
-- **The synonym request also sends the paragraph**, so words already used there
-  can be filtered out in code.
-- **`T s >` is logged as one event** (the `>` re-run replaces the first request).
-  Utility commands (panel, documents, setup, settings) are logged as `accepted`.
-- **Each document remembers its cursor** (`Doc.cursor`), for switching back.
-- Copy as rich text and Markdown download live in Settings (no command key in the spec).
+- `src/editor/formatting.ts`: fonts, sizes, colours, alignment, lists, tables,
+  pictures, links and page breaks (TipTap extensions and commands).
+- `src/editor/check.ts`, `src/lib/checker.ts`, `src/lib/checkWorker.ts`: the
+  spelling and grammar check (Harper, in a worker) and its underlines.
+- `src/components/`: the toolbar, formatting bar, palette, guide, popups,
+  home screen, settings, side panel and chat.
+- `src/lib/actions.ts`: every command, with its label, icon and keys. The
+  toolbar, palette, guide and desktop menus all use it.
+- `src/lib/exporters.ts`: Word, PDF, Markdown and plain text.
+- `src/commands/`, `src/editor/controller.ts`: the `|` writing helper.
+- `server/`: the API server (Hono). `prompts.ts` holds every prompt;
+  `mock.ts` is demo mode.
+- `electron/`: the desktop app. `updater.mjs` handles one-click updates.
+- `BRAND.md`: the brand and design guide.

@@ -1,17 +1,19 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { COMMANDS, defaultSettings, validateSettings } from "../commands/registry";
 import type { CommandId, Settings } from "../types";
-import { DEFAULT_VIEW, DOC_FONTS, PAGE_MAX, PAGE_MIN, SPACINGS, THEMES, zoomLabel, type View } from "../lib/view";
+import { DEFAULT_VIEW, DIALECTS, DOC_FONTS, PAGE_MAX, PAGE_MIN, SPACINGS, THEMES, zoomLabel, type View } from "../lib/view";
 import { useFocusTrap } from "./useFocusTrap";
 import { AiSettingsSection } from "./AiSettingsSection";
 import { UpdatesSection } from "./UpdatesSection";
 import type { UpdateState } from "../lib/desktop";
 import { Icon, type IconName } from "./Icon";
+import { checker } from "../lib/checker";
 
-export type SettingsSection = "appearance" | "ai" | "page" | "keys" | "papers" | "updates" | "log";
+export type SettingsSection = "appearance" | "writing" | "ai" | "page" | "keys" | "papers" | "updates" | "log";
 
 const NAV: { id: SettingsSection; label: string; icon: IconName }[] = [
   { id: "appearance", label: "Appearance", icon: "sun" },
+  { id: "writing", label: "Spelling & grammar", icon: "spell" },
   { id: "ai", label: "AI", icon: "spark" },
   { id: "keys", label: "Keys", icon: "keyboard" },
   { id: "page", label: "Page", icon: "file" },
@@ -213,6 +215,35 @@ export function SettingsOverlay({
           </label>
         </Section>
 
+        <Section id="writing" title="Spelling and grammar">
+          <p className="muted">
+            Inkling underlines spelling mistakes in red and grammar in blue as you write. Click one, or press F7, for suggestions. The
+            check runs on this computer: your writing isn't sent anywhere for it.
+          </p>
+          <label className="settings-check">
+            <input type="checkbox" checked={view.check} onChange={(e) => onView((v) => ({ ...v, check: e.target.checked }))} data-testid="check-on" />
+            Check spelling and grammar as I write
+          </label>
+          <div className="settings-pair">
+            <div>
+              <label htmlFor="check-dialect">Language</label>
+              <select
+                id="check-dialect"
+                value={view.dialect}
+                onChange={(e) => onView((v) => ({ ...v, dialect: e.target.value as View["dialect"] }))}
+                data-testid="check-dialect"
+              >
+                {DIALECTS.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <Dictionary />
+        </Section>
+
         <div data-section="ai">
           <AiSettingsSection focusKey={focusAi} onChanged={onAiChanged} />
         </div>
@@ -379,6 +410,46 @@ export function SettingsOverlay({
         </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** The words you've added, each with a way to take it back out. */
+function Dictionary() {
+  const [words, setWords] = useState(checker.words);
+  const [adding, setAdding] = useState("");
+  useLayoutEffect(() => checker.subscribe(() => setWords(checker.words)), []);
+  return (
+    <div className="dictionary">
+      <h3>Your dictionary</h3>
+      <p className="muted">Words here are never marked as misspelled: names, terms from your class.</p>
+      <form
+        className="dict-add"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (adding.trim()) void checker.addWord(adding.trim());
+          setAdding("");
+        }}
+      >
+        <input value={adding} onChange={(e) => setAdding(e.target.value)} placeholder="Add a word" aria-label="Add a word" data-testid="dict-input" />
+        <button type="submit" className="btn btn-ghost" disabled={!adding.trim()}>
+          Add
+        </button>
+      </form>
+      {words.length ? (
+        <ul className="dict-words">
+          {words.map((w) => (
+            <li key={w} data-testid="dict-word">
+              <span>{w}</span>
+              <button type="button" className="icon-btn" aria-label={`Remove ${w}`} title="Remove" onClick={() => void checker.removeWord(w)}>
+                <Icon name="x" size={14} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="muted">No words yet. “Add to dictionary” on an underlined word puts it here.</p>
+      )}
     </div>
   );
 }

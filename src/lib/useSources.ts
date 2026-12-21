@@ -64,13 +64,16 @@ export function useSources(doc: Doc | null, paused: boolean): SourcesApi {
     if (running.current || pausedRef.current) return;
     const id = queue.current.shift();
     if (!id) return;
-    const src = await store.getSource(id);
-    if (!src) return void pump();
-    const owner = src.docId === docRef.current?.id ? docRef.current : await store.getDoc(src.docId);
-    if (!owner) return void pump();
-    const key = digestKeyOf(owner.setup);
+    // Claimed before anything waits, so the same source can't be queued and read twice.
     const ctrl = new AbortController();
     running.current = { id, ctrl };
+    const src = await store.getSource(id);
+    const owner = !src ? undefined : src.docId === docRef.current?.id ? docRef.current : await store.getDoc(src.docId);
+    if (!src || !owner || ctrl.signal.aborted) {
+      running.current = null;
+      return void pump();
+    }
+    const key = digestKeyOf(owner.setup);
     await update({ ...src, status: "reading", error: undefined });
     // Stage one, once per source: the whole text, without the thesis.
     let pool = src.pool;

@@ -5,10 +5,11 @@
 
 import { test, expect, type Page } from "@playwright/test";
 import path from "node:path";
-import { editorFocused, startServer, stopServer } from "./helpers";
+import { editorFocused, startServer, stopServer, catchFileChoosers } from "./helpers";
 
 test.beforeAll(() => startServer());
 test.afterAll(() => stopServer());
+catchFileChoosers();
 
 const chatFocused = (page: Page) =>
   page.evaluate(() => document.activeElement?.getAttribute("data-testid") === "chat-input");

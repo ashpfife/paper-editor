@@ -6,7 +6,7 @@ import { ACTIONS, keysFor, MOD, type ActionGroup } from "../lib/actions";
 import { useFocusTrap } from "./useFocusTrap";
 import { Icon, Mark } from "./Icon";
 
-const GROUPS: ActionGroup[] = ["Writing help", "Your paper", "Format", "Get it out", "View", "App"];
+const GROUPS: ActionGroup[] = ["Writing help", "Your paper", "Format", "Insert", "Get it out", "View", "App"];
 
 export function HelpOverlay({ settings, onClose }: { settings: Settings; onClose: () => void }) {
   const ref = useFocusTrap<HTMLDivElement>(onClose);
@@ -34,7 +34,8 @@ export function HelpOverlay({ settings, onClose }: { settings: Settings; onClose
             <span className="step-num">2</span>
             <div>
               <strong>Write.</strong> When you need a word or are stuck, press <kbd>{t}</kbd> then a letter, or use the buttons
-              along the top. Inkling offers a few choices; a number picks one.
+              along the top. Inkling offers a few choices; a number picks one. The row below has everything a word
+              processor does: fonts, sizes, lists, tables, pictures and links.
             </div>
           </li>
           <li>
@@ -47,7 +48,8 @@ export function HelpOverlay({ settings, onClose }: { settings: Settings; onClose
           <li>
             <span className="step-num">4</span>
             <div>
-              <strong>Hand it in.</strong> Export to Word or PDF from the Export button, or copy it into Google Docs.
+              <strong>Check it and hand it in.</strong> Red underlines are spelling, blue are grammar: click one (or press{" "}
+              <kbd>F7</kbd>) for a fix. Then export to Word or PDF, or copy it into Google Docs.
             </div>
           </li>
         </ol>
@@ -55,7 +57,7 @@ export function HelpOverlay({ settings, onClose }: { settings: Settings; onClose
         <div className="help-tip">
           <Icon name="command" size={16} />
           <span>
-            Can't remember a key? Press <kbd>{MOD}</kbd>+<kbd>K</kbd> and type what you want to do.
+            Can't remember a key? Press <kbd>{MOD}</kbd>+<kbd>/</kbd> and type what you want to do.
           </span>
         </div>
 

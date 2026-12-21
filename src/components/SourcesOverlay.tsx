@@ -55,7 +55,14 @@ export function SourcesOverlay({
   onClose: () => void;
 }) {
   const [view, setView] = useState<View>({ kind: "list" });
-  const [index, setIndex] = useState(0);
+  const [index, setIndexState] = useState(0);
+  // Keys can come faster than React redraws: the handler reads the row from here.
+  const indexRef = useRef(0);
+  const setIndex = (v: number | ((i: number) => number)) => {
+    const n = typeof v === "function" ? v(indexRef.current) : v;
+    indexRef.current = n;
+    setIndexState(n);
+  };
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [messages, setMessages] = useState<string[]>([]);
   const [pasteName, setPasteName] = useState("");
@@ -77,7 +84,6 @@ export function SourcesOverlay({
   // Rows: 0 the folder, 1 add files, 2 paste text, then the sources.
   const FIRST = 3;
   const count = sources.length + FIRST;
-  const selected = index >= FIRST ? sources[index - FIRST] : undefined;
 
   // Keep focus where keys are handled when the view changes.
   useEffect(() => {
@@ -102,6 +108,8 @@ export function SourcesOverlay({
 
   const onListKey = (e: React.KeyboardEvent) => {
     if (e.target !== ref.current) return; // keys in the paste form or details
+    const index = indexRef.current;
+    const selected = index >= FIRST ? sources[index - FIRST] : undefined;
     if (e.key !== "Delete" && e.key !== "Backspace") setConfirmDelete(null);
     if (e.key === "ArrowDown" || (e.key === "Tab" && !e.shiftKey)) {
       e.preventDefault();

@@ -36,6 +36,11 @@ import { CommandPalette } from "./components/CommandPalette";
 import { HelpOverlay } from "./components/HelpOverlay";
 import { Toasts } from "./components/Toasts";
 import { Icon } from "./components/Icon";
+import { FormatBar } from "./components/FormatBar";
+import { CheckCard, LinkBubble, LinkEditor, linkEditFor, type LinkEdit } from "./components/EditorPopups";
+import { chainNow, formattingExtensions, formattingForPaste, insertImages, runFormat, starterKitOptions, type FormatCommand } from "./editor/formatting";
+import { applyFix, checkExtension, ignoreIssue, nextIssue, recheck, setCheckEnabled, type Issue } from "./editor/check";
+import { checker, type CheckStatus } from "./lib/checker";
 import { updateNow } from "./components/UpdatesSection";
 import type { SettingsSection } from "./components/SettingsOverlay";
 import { toast } from "./lib/toast";
@@ -133,6 +138,18 @@ export default function App() {
   /** Words highlighted, for "12 of 840 words". */
   const [selWords, setSelWords] = useState(0);
   const [tipShown, setTipShown] = useState(() => !localStorage.getItem(TIP_KEY));
+  /** Spelling and grammar: the problems now, the checker's state, and the open card. */
+  const [issues, setIssues] = useState<Issue[]>([]);
+  const [checkStatus, setCheckStatus] = useState<CheckStatus>(checker.status);
+  const [checkCard, setCheckCard] = useState<{ issue: Issue; focusFirst: boolean } | null>(null);
+  const checkCardRef = useRef(checkCard);
+  checkCardRef.current = checkCard;
+  /** The link editor (Ctrl+K), when open. */
+  const [linkEdit, setLinkEdit] = useState<LinkEdit | null>(null);
+  const imageInput = useRef<HTMLInputElement>(null);
+  /** The browser's own spell check, when Inkling's isn't on (or can't run). */
+  const nativeSpell = useRef(true);
+  nativeSpell.current = !view.check || checkStatus === "failed";
   const update = useUpdate();
   const updateReady =
     update && (update.status === "available" || update.status === "ready") ? (update.latest?.version ?? null) : null;
@@ -184,8 +201,17 @@ export default function App() {
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
       const k = e.key;
       let act: ((v: View) => View) | null = null;
-      if (e.shiftKey && (k === ">" || e.code === "Period")) act = (v) => ({ ...v, textSize: stepText(v.textSize, 1) });
-      else if (e.shiftKey && (k === "<" || e.code === "Comma")) act = (v) => ({ ...v, textSize: stepText(v.textSize, -1) });
+      const sizeKey = e.shiftKey && (k === ">" || e.code === "Period") ? 1 : e.shiftKey && (k === "<" || e.code === "Comma") ? -1 : 0;
+      // With text selected in the draft, the keys size that text (as in Word); otherwise the whole page's text.
+      const ed = editorRef.current;
+      if (sizeKey && ed && !ed.isDestroyed && ed.view.hasFocus() && !ed.state.selection.empty) {
+        e.preventDefault();
+        e.stopPropagation();
+        runFormat(ed, sizeKey > 0 ? "size-up" : "size-down");
+        return;
+      }
+      if (sizeKey > 0) act = (v) => ({ ...v, textSize: stepText(v.textSize, 1) });
+      else if (sizeKey < 0) act = (v) => ({ ...v, textSize: stepText(v.textSize, -1) });
       else if (k === "=" || k === "+" || e.code === "NumpadAdd") act = (v) => ({ ...v, zoom: stepZoom(v.zoom, 1) });
       else if (k === "-" || k === "_" || e.code === "NumpadSubtract") act = (v) => ({ ...v, zoom: stepZoom(v.zoom, -1) });
       else if (k === "0" || e.code === "Numpad0") act = (v) => ({ ...v, zoom: 1 });
@@ -382,19 +408,17 @@ export default function App() {
   const editor = useEditor(
     {
       extensions: [
-        StarterKit.configure({
-          blockquote: false,
-          bulletList: false,
-          orderedList: false,
-          listItem: false,
-          listKeymap: false,
-          code: false,
-          codeBlock: false,
-          horizontalRule: false,
-          link: false,
-          strike: false,
-          underline: false,
-          heading: { levels: [1, 2, 3] },
+        StarterKit.configure(starterKitOptions),
+        ...formattingExtensions(),
+        checkExtension({
+          enabled: () => viewRef.current.check,
+          dialect: () => viewRef.current.dialect,
+          onOpen: (issue, how) => setCheckCard({ issue, focusFirst: how === "menu" }),
+          onIssues: (list) => {
+            setIssues(list);
+            const open = checkCardRef.current;
+            if (open && !list.some((i) => i.key === open.issue.key && i.from === open.issue.from)) setCheckCard(null);
+          },
         }),
         Placeholder.configure({ placeholder: `Start writing. Press ${settingsRef.current.trigger} for commands.` }),
         commandExtension(controller),
@@ -403,7 +427,9 @@ export default function App() {
       ],
       content: (doc?.content as object | null) ?? "",
       autofocus: false,
-      editorProps: { attributes: { class: "prose", spellcheck: "true", "data-testid": "editor" } },
+      editorProps: {
+        attributes: () => ({ class: "prose", spellcheck: nativeSpell.current ? "true" : "false", "data-testid": "editor" }),
+      },
       onCreate: ({ editor: ed }) => {
         editorRef.current = ed;
         setWords(wordCount(ed.getText({ blockSeparator: "\n\n" })));
@@ -427,6 +453,11 @@ export default function App() {
       },
       onSelectionUpdate: ({ editor: ed }) => {
         trackParagraph(ed);
+        const card = checkCardRef.current;
+        if (card) {
+          const { from, to } = ed.state.selection;
+          if (to < card.issue.from || from > card.issue.to) setCheckCard(null);
+        }
         const { from, to, empty } = ed.state.selection;
         setSelWords(empty ? 0 : wordCount(ed.state.doc.textBetween(from, to, "\n\n", " ")));
         const d = docRef.current;
@@ -457,6 +488,52 @@ export default function App() {
     setOverlay(null);
     focusEditor();
   }, [focusEditor]);
+
+  // ---- spelling and grammar ----
+  useEffect(() => checker.subscribe(() => setCheckStatus(checker.status)), []);
+  // On or off (and the browser's own squiggles the other way round).
+  useEffect(() => {
+    const ed = editor && !editor.isDestroyed ? editor : null;
+    if (!ed) return;
+    setCheckEnabled(ed.view, view.check);
+    if (!view.check) {
+      setIssues([]);
+      setCheckCard(null);
+    }
+  }, [editor, view.check, checkStatus]);
+  useEffect(() => {
+    void checker.setDialect(view.dialect).then(() => {
+      const ed = editorRef.current;
+      if (ed && !ed.isDestroyed) recheck(ed.view);
+    });
+  }, [view.dialect]);
+
+  const addToDictionary = useCallback((word: string) => {
+    void checker.addWord(word).then(() => {
+      const ed = editorRef.current;
+      if (ed && !ed.isDestroyed) recheck(ed.view);
+    });
+    setCheckCard(null);
+    toast(`Added “${word}” to your dictionary.`, { kind: "success" });
+  }, []);
+
+  /** F7: select the next problem and open its card, ready for the keyboard. */
+  const goToNextIssue = useCallback(() => {
+    const ed = editorRef.current;
+    if (!ed || ed.isDestroyed) return;
+    if (!viewRef.current.check) {
+      setView((v) => ({ ...v, check: true }));
+      toast("Spelling and grammar check is on.");
+      return;
+    }
+    const next = nextIssue(ed.state, ed.state.selection.to);
+    if (!next) {
+      toast(checker.status === "loading" ? "Still getting the checker ready…" : "No spelling or grammar issues.", { kind: "success" });
+      return;
+    }
+    ed.chain().setTextSelection({ from: next.from, to: next.to }).scrollIntoView().run();
+    setCheckCard({ issue: next, focusFirst: true });
+  }, [setView]);
 
   // ---- documents ----
   const openDoc = useCallback(
@@ -629,7 +706,7 @@ export default function App() {
   const copyRich = useCallback(async () => {
     const ed = editorRef.current;
     if (!ed) return false;
-    return copyRichText(indentsForPaste(ed.getHTML(), viewRef.current.indentAll),ed.getText({ blockSeparator: "\n\n" }));
+    return copyRichText(formattingForPaste(indentsForPaste(ed.getHTML(), viewRef.current.indentAll)), ed.getText({ blockSeparator: "\n\n" }));
   }, []);
   const downloadMarkdown = useCallback(() => {
     const ed = editorRef.current;
@@ -732,7 +809,7 @@ export default function App() {
       if (!docRef.current) return;
       setHome(false);
     }
-    const format = () => ed?.chain().focus();
+    const format = () => (ed ? chainNow(ed) : undefined);
     switch (id) {
       case "synonym":
       case "antonym":
@@ -852,6 +929,27 @@ export default function App() {
       case "zoom-reset":
         setView((v) => ({ ...v, zoom: 1 }));
         break;
+      case "link":
+        if (ed) {
+          setCheckCard(null);
+          setLinkEdit(linkEditFor(ed));
+        }
+        break;
+      case "image":
+        imageInput.current?.click();
+        break;
+      case "check-next":
+        goToNextIssue();
+        break;
+      case "check-toggle":
+        setView((v) => ({ ...v, check: !v.check }));
+        break;
+      case "check-settings":
+        setOverlay({ kind: "settings", section: "writing" });
+        break;
+      default:
+        // Formatting: underline, lists, alignment, tables…
+        if (ed) runFormat(ed, id as FormatCommand, { indentAll: viewRef.current.indentAll });
     }
   };
   const runRef = useRef(runAction);
@@ -865,11 +963,17 @@ export default function App() {
         if (!overlayRef.current) runRef.current("shortcuts");
         return;
       }
+      if (e.key === "F7" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        if (!overlayRef.current && !homeRef.current) runRef.current("check-next");
+        return;
+      }
       const mod = IS_MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
       if (!mod) return;
       const k = e.key.toLowerCase();
       let id: ActionId | null = null;
-      if (k === "k" && !e.shiftKey && !e.altKey) id = "palette";
+      if ((k === "/" || e.code === "Slash") && !e.shiftKey && !e.altKey) id = "palette";
+      else if (k === "k" && !e.shiftKey && !e.altKey) id = "link";
       else if (e.shiftKey && !e.altKey && e.code === "KeyH") id = "home";
       else if (e.shiftKey && !e.altKey && e.code === "KeyF") id = "focus";
       else if (IS_MAC && e.altKey && !e.shiftKey && e.code === "KeyF") id = "replace";
@@ -877,6 +981,8 @@ export default function App() {
       else if (!e.shiftKey && !e.altKey && k === "f") id = "find";
       else if (!e.shiftKey && !e.altKey && k === ",") id = "settings";
       if (!id) return;
+      // Ctrl+K is a link only in the draft (the chat and other boxes keep it).
+      if (id === "link" && !editorRef.current?.view.hasFocus()) return;
       if (id === "palette" && overlayRef.current?.kind === "palette") {
         e.preventDefault();
         closeOverlay();
@@ -1041,12 +1147,23 @@ export default function App() {
             onAction={(id) => runAction(id === "updates" && updateReady ? "update-now" : id)}
           />
         )}
+        {view.toolbar && !focusMode && (
+          <FormatBar
+            editor={editor}
+            view={view}
+            settings={settings}
+            issues={issues.length}
+            checkStatus={checkStatus}
+            onAction={runAction}
+            onView={(patch) => setView((v) => ({ ...v, ...patch }))}
+          />
+        )}
         {tipShown && !focusMode && (
           <div className="tip" role="note" data-testid="tip">
             <Icon name="spark" size={16} className="tip-icon" />
             <span>
               <strong>Tip:</strong> press <kbd>{settings.trigger}</kbd> while you write for help with a word or what to say
-              next, or use the buttons above. <kbd>{IS_MAC ? "⌘" : "Ctrl"}</kbd>+<kbd>K</kbd> finds anything.
+              next, or use the buttons above. <kbd>{IS_MAC ? "⌘" : "Ctrl"}</kbd>+<kbd>/</kbd> finds anything.
             </span>
             <button type="button" className="link-btn" onMouseDown={(e) => e.preventDefault()} onClick={() => setOverlay({ kind: "help" })}>
               How it works
@@ -1089,6 +1206,43 @@ export default function App() {
         {find && editor && (
           <FindBar editor={editor} replace={find.replace} focusToken={find.token} onClose={() => setFind(null)} />
         )}
+        {editor && !overlay && !linkEdit && !checkCard && <LinkBubble editor={editor} onEdit={() => runAction("link")} />}
+        {editor && linkEdit && <LinkEditor editor={editor} edit={linkEdit} onClose={() => setLinkEdit(null)} />}
+        {editor && checkCard && !overlay && (
+          <CheckCard
+            editor={editor}
+            issue={checkCard.issue}
+            focusFirst={checkCard.focusFirst}
+            onFix={(fix) => {
+              setCheckCard(null);
+              applyFix(editor.view, checkCard.issue, fix);
+            }}
+            onIgnore={() => {
+              setCheckCard(null);
+              ignoreIssue(editor.view, checkCard.issue);
+              editor.view.focus();
+            }}
+            onAddWord={() => {
+              addToDictionary(checkCard.issue.problem);
+              editor.view.focus();
+            }}
+            onClose={() => setCheckCard(null)}
+          />
+        )}
+        <input
+          ref={imageInput}
+          type="file"
+          accept="image/*"
+          multiple
+          hidden
+          data-testid="image-input"
+          onChange={(e) => {
+            const files = [...(e.target.files ?? [])];
+            e.target.value = "";
+            const ed = editorRef.current;
+            if (ed && files.length) void insertImages(ed.view, files).then(() => ed.view.focus());
+          }}
+        />
         <footer className="status" data-testid="status">
           <span className="status-next" data-testid="status-next" title={nextUp}>
             {doc.activeDirection ? <span className="tag">direction</span> : null}

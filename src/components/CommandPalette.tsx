@@ -1,4 +1,4 @@
-// Ctrl+K: type a few letters of anything Inkling does, Enter to do it.
+// Ctrl+/: type a few letters of anything Inkling does, Enter to do it.
 
 import { useMemo, useRef, useState, useEffect } from "react";
 import type { Settings } from "../types";

@@ -49,6 +49,8 @@ export function indentParagraphs(state: EditorState, dir: 1 | -1, indentAll: boo
 export function indentExtension(getIndentAll: () => boolean) {
   return Extension.create({
     name: "paragraphIndent",
+    // After lists and tables, which use Tab for themselves (a level in, the next cell).
+    priority: 50,
     addGlobalAttributes() {
       return [
         {
@@ -70,6 +72,8 @@ export function indentExtension(getIndentAll: () => boolean) {
     },
     addKeyboardShortcuts() {
       const run = (dir: 1 | -1) => () => {
+        // In a list or table that couldn't take the key: keep it in the page, change nothing.
+        if (["listItem", "taskItem", "tableCell", "tableHeader"].some((t) => this.editor.isActive(t))) return true;
         const tr = indentParagraphs(this.editor.state, dir, getIndentAll());
         // Tab is always taken in the page, so it never jumps out of the editor.
         if (tr) this.editor.view.dispatch(tr);

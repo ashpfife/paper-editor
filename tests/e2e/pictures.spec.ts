@@ -6,10 +6,11 @@
 import { test, expect, type Page } from "@playwright/test";
 import { copyFile, mkdir, rm } from "node:fs/promises";
 import path from "node:path";
-import { editorFocused, SOURCES_ROOT, startServer, stopServer } from "./helpers";
+import { editorFocused, SOURCES_ROOT, startServer, stopServer, catchFileChoosers } from "./helpers";
 
 test.beforeAll(() => startServer());
 test.afterAll(() => stopServer());
+catchFileChoosers();
 
 const fixture = (name: string) => path.join("tests", "fixtures", name);
 
@@ -92,10 +93,12 @@ test("pictures the browser can't open say why", async ({ page }) => {
   await expect(page.getByTestId("setup-assignment")).toBeFocused();
   await page.keyboard.press("Control+Enter");
   await expect.poll(() => editorFocused(page)).toBe(true);
+  // Listen for the file picker before anything can open it.
+  const chooser = page.waitForEvent("filechooser");
   await page.keyboard.type("|r");
+  await expect(page.getByTestId("sources")).toBeFocused();
   await page.keyboard.press("Home");
   await page.keyboard.press("ArrowDown");
-  const chooser = page.waitForEvent("filechooser");
   await page.keyboard.press("Enter");
   await (await chooser).setFiles([
     { name: "IMG_0042.HEIC", mimeType: "image/heic", buffer: Buffer.from([0, 0, 0, 24]) },

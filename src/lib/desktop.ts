@@ -1,3 +1,4 @@
+import type { ActionId } from "./actions";
 // The desktop app's extras (electron/preload.cjs): updates, the menu, PDFs.
 // In the browser version `desktop` is null and these features step aside.
 
@@ -20,25 +21,8 @@ export type UpdateState = {
   justUpdatedFrom?: string;
 };
 
-export type MenuAction =
-  | "new"
-  | "home"
-  | "export-docx"
-  | "export-pdf"
-  | "export-md"
-  | "export-txt"
-  | "copy-rich"
-  | "backup"
-  | "find"
-  | "replace"
-  | "palette"
-  | "panel"
-  | "chat"
-  | "toolbar"
-  | "focus"
-  | "settings"
-  | "shortcuts"
-  | "updates";
+/** The desktop menu sends the same actions as the toolbar and the palette. */
+export type MenuAction = ActionId;
 
 export type DesktopBridge = {
   getUpdate(): Promise<UpdateState>;
