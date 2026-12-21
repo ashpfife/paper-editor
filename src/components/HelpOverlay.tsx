@@ -26,8 +26,9 @@ export function HelpOverlay({ settings, onClose }: { settings: Settings; onClose
           <li>
             <span className="step-num">1</span>
             <div>
-              <strong>Set up the paper.</strong> Paste the assignment, write your thesis and points, drop in your sources.
-              Everything is optional.
+              <strong>Set it up.</strong> Pick an essay, report, story or freeform piece, and fill in what you have. Plan
+              the sections and paragraphs with <kbd>{t}</kbd> <kbd>{settings.keys.plan}</kbd>, or bring in a plan from
+              another AI. Everything is optional.
             </div>
           </li>
           <li>
@@ -41,15 +42,16 @@ export function HelpOverlay({ settings, onClose }: { settings: Settings; onClose
           <li>
             <span className="step-num">3</span>
             <div>
-              <strong>Check your progress.</strong> The side panel ticks off the assignment's requirements as your draft
-              covers them, and shows the plan for the paragraph you're in.
+              <strong>Cite as you go.</strong> Press <kbd>{t}</kbd> <kbd>{settings.keys.cite}</kbd> to cite a source or a quote
+              from it, in MLA, APA or Chicago. The list of works at the end keeps itself up to date.
             </div>
           </li>
           <li>
             <span className="step-num">4</span>
             <div>
-              <strong>Check it and hand it in.</strong> Red underlines are spelling, blue are grammar: click one (or press{" "}
-              <kbd>F7</kbd>) for a fix. Then export to Word or PDF, or copy it into Google Docs.
+              <strong>Revise and hand it in.</strong> The side panel ticks off the assignment and, under Revise, shows
+              what's worth a second look. Red underlines are spelling, blue are grammar and orange are AI proofreading, if you
+              turn it on (<kbd>F7</kbd> goes to the next). Then export to Word or PDF.
             </div>
           </li>
         </ol>

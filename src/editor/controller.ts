@@ -5,6 +5,7 @@
 // The trigger is never inserted into the document: pending state lives here,
 // so command characters can't be left behind and one Ctrl+Z undoes a replacement.
 
+import type { Node as PMNode } from "@tiptap/pm/model";
 import type { EditorView } from "@tiptap/pm/view";
 import type { EditorState } from "@tiptap/pm/state";
 import { TextSelection } from "@tiptap/pm/state";
@@ -32,10 +33,13 @@ export type UiState = {
   flash?: string | null;
 };
 
+import type { WritingMode } from "../../shared/modes";
+
 export type ControllerHooks = {
   getSettings(): Settings;
   getDocContext(): {
     docId: string;
+    mode?: WritingMode;
     setup: Doc["setup"];
     coverage: Doc["coverage"];
     activeDirection: string | null;
@@ -68,9 +72,16 @@ type Request = {
 
 type Picker = Request & { items: PickerItem[]; latencyMs: number };
 
+/** What a citation says; anything else without text of its own is a line break. */
+const leafText = (n: PMNode) => (n.type.name === "citation" ? (n.type.spec.leafText?.(n) ?? "") : n.type.name === "worksCited" ? "" : "\n");
+
 export class CommandController {
   private view: EditorView | null = null;
   private state: CmdState = { mode: "idle" };
+  /** Nothing asked for, showing or half typed. */
+  get idle() {
+    return this.state.mode === "idle";
+  }
   private request: Request | null = null;
   private picker: Picker | null = null;
   private seq = 0;
@@ -290,7 +301,8 @@ export class CommandController {
     if (def.needsTarget) {
       const block = $head.parent;
       const blockStart = $head.start();
-      const text = block.textBetween(0, block.content.size, undefined, "\n");
+      // One character per position: a citation counts as a space, a line break as itself.
+      const text = block.textBetween(0, block.content.size, undefined, (n) => (n.type.name === "citation" ? " " : "\n"));
       const inBlock = !sel.empty && sel.$from.sameParent(sel.$to) && sel.$from.parent === block;
       if (!sel.empty && !inBlock) {
         this.state = { mode: "idle" };
@@ -321,6 +333,7 @@ export class CommandController {
         ? api
             .rephrase(
               {
+                mode: ctx.mode,
                 target: t.text,
                 sentence,
                 previousSentence: previous,
@@ -348,7 +361,7 @@ export class CommandController {
         .then((r) => (r.ok ? { ok: true, data: r.data.options.map((text) => ({ text })) } : r));
     } else {
       const ctx = this.hooks.getDocContext();
-      const draft = trimDraft(state.doc.textBetween(0, state.doc.content.size, "\n\n", "\n"));
+      const draft = trimDraft(state.doc.textBetween(0, state.doc.content.size, "\n\n", leafText));
       const setup = {
         assignment: ctx.setup.assignment,
         thesis: ctx.setup.thesis,
@@ -371,6 +384,7 @@ export class CommandController {
         promise = api
           .next(
             {
+              mode: ctx.mode,
               setup,
               sources: sources(12),
               coverage: { uncoveredRequirements, untouchedPoints },
@@ -382,10 +396,11 @@ export class CommandController {
           )
           .then((r) => (r.ok ? { ok: true, data: r.data.directions.map((d) => ({ text: d.text, tag: d.kind })) } : r));
       } else {
-        const beforeCursor = $head.parent.textBetween(0, $head.parentOffset, undefined, "\n");
+        const beforeCursor = $head.parent.textBetween(0, $head.parentOffset, undefined, leafText);
         promise = api
           .opener(
             {
+              mode: ctx.mode,
               setup,
               sources: sources(6),
               draft,

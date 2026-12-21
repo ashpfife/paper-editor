@@ -23,6 +23,8 @@ export function FormatBar({
   settings,
   issues,
   checkStatus,
+  clear,
+  proofStatus,
   onAction,
   onView,
 }: {
@@ -32,6 +34,9 @@ export function FormatBar({
   /** Spelling and grammar problems in the draft now. */
   issues: number;
   checkStatus: CheckStatus;
+  /** How many of the AI's fixes are beyond doubt. */
+  clear: number;
+  proofStatus: "idle" | "reading" | "failed";
   onAction: (id: ActionId) => void;
   onView: (patch: Partial<View>) => void;
 }) {
@@ -104,6 +109,8 @@ export function FormatBar({
   }));
 
   const moreItems: MenuItem[] = [
+    { label: "Bulleted list", icon: "listBullet", checked: !!f?.bullet, shortcut: keysFor("bullet-list", settings), onSelect: () => onAction("bullet-list") },
+    { label: "Numbered list", icon: "listNumber", checked: !!f?.ordered, shortcut: keysFor("ordered-list", settings), onSelect: () => onAction("ordered-list") },
     { label: "Checklist", icon: "listCheck", checked: !!f?.task, shortcut: keysFor("task-list", settings), onSelect: () => onAction("task-list") },
     { label: "Indent less", icon: "outdent", shortcut: keysFor("outdent", settings), onSelect: () => onAction("outdent") },
     { label: "Indent more", icon: "indent", shortcut: keysFor("indent", settings), onSelect: () => onAction("indent") },
@@ -137,16 +144,24 @@ export function FormatBar({
     },
   ];
 
-  const checkText = !view.check ? "Off" : checkStatus === "loading" ? "…" : checkStatus === "failed" ? "!" : String(issues);
+  const anyCheck = view.check || view.aiCheck !== "off";
+  const checkText = !anyCheck ? "Off" : !view.check ? String(issues) : checkStatus === "loading" ? "…" : checkStatus === "failed" ? "!" : String(issues);
   const checkItems: MenuItem[] = [
-    { label: "Go to the next issue", icon: "next", shortcut: "F7", disabled: !view.check || !issues, onSelect: () => onAction("check-next"), testId: "check-next" },
+    { label: "Go to the next issue", icon: "next", shortcut: "F7", disabled: !anyCheck || !issues, onSelect: () => onAction("check-next"), testId: "check-next" },
     { kind: "separator" },
     { label: "Check spelling and grammar", checked: view.check, onSelect: () => onAction("check-toggle"), testId: "check-toggle" },
+    { kind: "separator" },
+    { kind: "label", label: proofStatus === "failed" ? "AI proofreading (no answer; trying again soon)" : proofStatus === "reading" ? "AI proofreading (reading…)" : "AI proofreading" },
+    { label: "Off", checked: view.aiCheck === "off", onSelect: () => onAction("proof-off"), testId: "proof-off" },
+    { label: "Suggest fixes", checked: view.aiCheck === "suggest", onSelect: () => onAction("proof-suggest"), testId: "proof-suggest" },
+    { label: "Fix clear mistakes as I write", checked: view.aiCheck === "fix", onSelect: () => onAction("proof-fix"), testId: "proof-fix" },
+    ...(clear ? [{ label: `Fix the ${clear} clear one${clear === 1 ? "" : "s"} now`, icon: "check" as const, onSelect: () => onAction("proof-fix-all"), testId: "proof-fix-all" }] : []),
+    { kind: "separator" },
     { label: "Language and dictionary…", icon: "settings", onSelect: () => onAction("check-settings") },
   ];
-  const checkLabel = !view.check
+  const checkLabel = !anyCheck
     ? "Spelling and grammar: off"
-    : checkStatus === "failed"
+    : view.check && checkStatus === "failed"
       ? "The spelling and grammar check couldn't start here; the browser's own spelling check is on instead"
       : `Spelling and grammar: ${issues} issue${issues === 1 ? "" : "s"}`;
 
@@ -243,7 +258,7 @@ export function FormatBar({
         text={checkText}
         items={checkItems}
         testId="fb-check"
-        className={`fb-check${view.check && issues ? " has-issues" : ""}${!view.check ? " off" : ""}`}
+        className={`fb-check${anyCheck && issues ? " has-issues" : ""}${!anyCheck ? " off" : ""}`}
       />
     </div>
   );

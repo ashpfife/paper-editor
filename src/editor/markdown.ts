@@ -3,10 +3,16 @@
 type Mark = { type: string; attrs?: Record<string, unknown> };
 type Node = { type: string; text?: string; marks?: Mark[]; attrs?: Record<string, unknown>; content?: Node[] };
 
+const escapeMd = (s: string) => s.replace(/([\\*_`#\[\]~])/g, "\\$1");
+/** A citation's or a works-cited entry's words, titles in italics. */
+const runsMd = (runs: unknown) =>
+  ((runs as { text: string; italic?: boolean }[]) ?? []).map((r) => (r.italic ? `*${escapeMd(r.text)}*` : escapeMd(r.text))).join("");
+
 function inline(nodes: Node[] = []): string {
   return nodes
     .map((n) => {
       if (n.type === "hardBreak") return "  \n";
+      if (n.type === "citation") return runsMd(n.attrs?.runs);
       if (n.type === "image") return `![${String(n.attrs?.alt ?? "")}](${String(n.attrs?.src ?? "")})`;
       let t = (n.text ?? "").replace(/([\\*_`#\[\]~])/g, "\\$1");
       const marks = n.marks ?? [];
@@ -61,6 +67,9 @@ function blocks(nodes: Node[] = [], indent = ""): string[] {
       case "horizontalRule":
       case "pageBreak":
         out.push(`${indent}---`);
+        break;
+      case "worksCited":
+        out.push(`## ${String(b.attrs?.title ?? "Works Cited")}`, ...((b.attrs?.entries as { runs: unknown }[]) ?? []).map((e) => runsMd(e.runs)));
         break;
       case "image":
         out.push(indent + inline([b]));

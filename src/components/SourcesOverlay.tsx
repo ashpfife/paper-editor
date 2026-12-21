@@ -1,10 +1,16 @@
 import { useEffect, useRef, useState } from "react";
+import { blankDetails, missingDetails, worksList, type CiteDetails, type CiteStyle } from "../../shared/cite";
+import { detailsOf, sourceLabel } from "../lib/works";
+import { Cited } from "./Cited";
+import { DetailsForm } from "./DetailsForm";
 import type { Source } from "../types";
 import { citeOf } from "../../shared/sources";
 import { ACCEPT } from "../lib/extract";
 import { useFocusTrap } from "./useFocusTrap";
 
-type View = { kind: "list" } | { kind: "paste" } | { kind: "detail"; id: string };
+/** Open straight on typing one in, or on one source's details. */
+export type SourcesStart = { kind: "manual" } | { kind: "edit"; id: string };
+type View = { kind: "list" } | { kind: "paste" } | { kind: "detail"; id: string } | SourcesStart;
 
 const KIND_LABEL: Record<Source["kind"], string> = {
   pdf: "PDF",
@@ -12,10 +18,12 @@ const KIND_LABEL: Record<Source["kind"], string> = {
   text: "Text",
   paste: "Pasted",
   image: "Image",
+  manual: "Typed in",
 };
 
 /** One line saying where a source stands. */
 export function statusLine(s: Source): string {
+  if (s.kind === "manual") return "details only";
   if (s.status === "queued") return s.pool ? "waiting to match to your thesis" : s.digest ? "waiting to re-read" : "waiting to be read";
   if (s.status === "reading") return s.pool ? "matching to your thesis…" : s.digest ? "re-reading against your thesis…" : "reading…";
   if (s.status === "failed") return s.error ?? "couldn't be read";
@@ -39,6 +47,11 @@ export function SourcesOverlay({
   onRemove,
   onRetry,
   onClose,
+  style,
+  start,
+  onStartDone,
+  onDetails,
+  onAddManual,
 }: {
   sources: Source[];
   points: string[];
@@ -53,8 +66,15 @@ export function SourcesOverlay({
   onRemove: (id: string) => void;
   onRetry: (id: string) => void;
   onClose: () => void;
+  /** The paper's citation style. */
+  style: CiteStyle;
+  start?: SourcesStart;
+  /** What `start` opened is saved (with the source's id) or cancelled. */
+  onStartDone?: (id?: string) => void;
+  onDetails: (id: string, d: CiteDetails) => Promise<void>;
+  onAddManual: (d: CiteDetails) => Promise<string | null>;
 }) {
-  const [view, setView] = useState<View>({ kind: "list" });
+  const [view, setView] = useState<View>(start ?? { kind: "list" });
   const [index, setIndexState] = useState(0);
   // Keys can come faster than React redraws: the handler reads the row from here.
   const indexRef = useRef(0);
@@ -71,8 +91,9 @@ export function SourcesOverlay({
   const detailRef = useRef<HTMLDivElement>(null);
   const pasteNameRef = useRef<HTMLInputElement>(null);
 
-  const back = () => {
-    setView({ kind: "list" });
+  const back = (id?: string) => {
+    if (start && onStartDone && view.kind === start.kind) return onStartDone(id);
+    setView(view.kind === "edit" ? { kind: "detail", id: view.id } : { kind: "list" });
     setConfirmDelete(null);
   };
   // Focus starts on the dialog itself, where the list keys are handled.
@@ -89,7 +110,8 @@ export function SourcesOverlay({
   useEffect(() => {
     if (view.kind === "list") ref.current?.focus();
     else if (view.kind === "detail") detailRef.current?.focus();
-    else pasteNameRef.current?.focus();
+    else if (view.kind === "paste") pasteNameRef.current?.focus();
+    else ref.current?.querySelector<HTMLElement>("#cf-title")?.focus();
   }, [view.kind, ref]);
 
   useEffect(() => {
@@ -133,7 +155,7 @@ export function SourcesOverlay({
     }
   };
 
-  const detail = view.kind === "detail" ? sources.find((s) => s.id === view.id) : undefined;
+  const detail = view.kind === "detail" || view.kind === "edit" ? sources.find((s) => s.id === view.id) : undefined;
 
   return (
     <div className="overlay-backdrop">
@@ -200,13 +222,19 @@ export function SourcesOverlay({
                   data-testid="source-row"
                   data-status={s.status}
                 >
-                  <span className="row-title">{s.digest ? citeOf(s.digest) + " — " + s.digest.title : s.name}</span>
+                  <span className="row-title">{s.digest || s.details ? sourceLabel(s) + " — " + detailsOf(s).title : s.name}</span>
                   <span className="row-date">
                     {confirmDelete === s.id ? <strong className="warn">Delete again to remove</strong> : statusLine(s)}
                   </span>
                 </li>
               ))}
             </ul>
+            <p className="src-manual">
+              <button type="button" tabIndex={-1} className="link-btn" onClick={() => setView({ kind: "manual" })} data-testid="source-manual">
+                Type in a source's details
+              </button>
+              <span className="muted"> for a book or article you have on paper</span>
+            </p>
             {folderError && (
               <p className="error src-msg" role="alert" data-testid="folder-error">
                 Sources folder: {folderError}
@@ -285,6 +313,25 @@ export function SourcesOverlay({
           </div>
         )}
 
+        {view.kind === "manual" && (
+          <DetailsForm
+            heading="Add a source by hand"
+            details={{ ...blankDetails(), kind: "book" }}
+            style={style}
+            onCancel={() => back()}
+            onSave={(d) => void onAddManual(d).then((id) => back(id ?? undefined))}
+          />
+        )}
+        {view.kind === "edit" && detail && (
+          <DetailsForm
+            heading="Source details"
+            details={detailsOf(detail)}
+            style={style}
+            onCancel={() => back()}
+            onSave={(d) => void onDetails(detail.id, d).then(() => back(detail.id))}
+          />
+        )}
+
         {view.kind === "detail" && detail && (
           <div
             ref={detailRef}
@@ -295,15 +342,19 @@ export function SourcesOverlay({
               if (e.key === "Delete" || e.key === "Backspace") {
                 e.preventDefault();
                 removeWithConfirm(detail);
-              } else if (e.key === "Enter") {
+              } else if (e.key === "e" && !e.ctrlKey && !e.metaKey && !e.altKey) {
                 e.preventDefault();
-                onRetry(detail.id);
+                setView({ kind: "edit", id: detail.id });
+              } else if (e.key === "Enter") {
+                if (e.target !== e.currentTarget) return; // a button in it
+                e.preventDefault();
+                if (detail.kind !== "manual") onRetry(detail.id);
               } else {
                 setConfirmDelete(null);
               }
             }}
           >
-            <h1>{detail.digest?.title ?? detail.name}</h1>
+            <h1>{detail.digest?.title ?? (detail.details ? detailsOf(detail).title : detail.name)}</h1>
             <p className="muted">
               {detail.digest ? citeOf(detail.digest) + " · " : ""}
               {detail.media?.type === "application/pdf" ? "Scanned PDF" : KIND_LABEL[detail.kind]} · {detail.name}
@@ -315,6 +366,19 @@ export function SourcesOverlay({
                 {detail.status === "failed" || detail.error ? " Press Enter to read it again." : ""}
               </p>
             ) : null}
+            <div className="src-entry" data-testid="source-entry">
+              <p className="works-entry">
+                <Cited runs={worksList([{ id: detail.id, details: detailsOf(detail) }], style)[0].runs} />
+              </p>
+              <div className="src-entry-foot">
+                <button type="button" className="link-btn" onClick={() => setView({ kind: "edit", id: detail.id })} data-testid="source-edit">
+                  Edit details
+                </button>
+                {missingDetails(detailsOf(detail)).length > 0 && (
+                  <span className="cf-missing">Missing: {missingDetails(detailsOf(detail)).join(", ")}</span>
+                )}
+              </div>
+            </div>
             {detail.digest && (
               <>
                 <p className="src-summary">{detail.digest.summary}</p>
@@ -348,8 +412,13 @@ export function SourcesOverlay({
             {confirmDelete === detail.id && <p className="warn">Press Delete again to remove this source.</p>}
             <div className="overlay-foot">
               <span>
-                <kbd>Enter</kbd> read again
+                <kbd>E</kbd> edit details
               </span>
+              {detail.kind !== "manual" && (
+                <span>
+                  <kbd>Enter</kbd> read again
+                </span>
+              )}
               <span>
                 <kbd>Del</kbd> remove
               </span>

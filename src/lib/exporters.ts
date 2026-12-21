@@ -5,6 +5,8 @@
 import type { View } from "./view";
 import { fontOf, spacingOf } from "./view";
 import { hexOf } from "../editor/formatting";
+import { plain, type CiteRun, type WorkEntry } from "../../shared/cite";
+import { frontOf, headerName, skipsFirst, titleIn, type FrontInfo } from "../../shared/front";
 
 type Mark = { type: string; attrs?: Record<string, unknown> };
 type PMJson = { type: string; text?: string; marks?: Mark[]; attrs?: Record<string, unknown>; content?: PMJson[] };
@@ -14,10 +16,12 @@ const TWIPS_PER_INCH = 1440;
 const PAGE_PX = 624;
 
 /** The draft as plain text: paragraphs separated by a blank line, lists one item a line. */
-export function toPlainText(doc: PMJson): string {
+export function toPlainText(doc: PMJson, format?: FrontInfo): string {
+  const front = frontOf(format, titleIn(doc));
+  const head = front ? front.lines.map((l) => l.text).join("\n") + "\n\n" : "";
   const inline = (nodes: PMJson[] = []) =>
     nodes
-      .map((n) => (n.type === "hardBreak" ? "\n" : n.type === "image" ? `[Picture${n.attrs?.alt ? `: ${n.attrs.alt}` : ""}]` : (n.text ?? "")))
+      .map((n) => (n.type === "hardBreak" ? "\n" : n.type === "citation" ? plain((n.attrs?.runs as CiteRun[]) ?? []) : n.type === "image" ? `[Picture${n.attrs?.alt ? `: ${n.attrs.alt}` : ""}]` : (n.text ?? "")))
       .join("");
   const blocks = (nodes: PMJson[] = [], indent = ""): string[] =>
     nodes.flatMap((b): string[] => {
@@ -39,6 +43,8 @@ export function toPlainText(doc: PMJson): string {
           return [indent + "———"];
         case "pageBreak":
           return [];
+        case "worksCited":
+          return [String(b.attrs?.title ?? "Works Cited"), ...((b.attrs?.entries as WorkEntry[]) ?? []).map((e) => plain(e.runs))];
         case "image":
           return [indent + inline([b])];
         case "table":
@@ -52,7 +58,7 @@ export function toPlainText(doc: PMJson): string {
           return [indent + inline(b.content)];
       }
     });
-  return blocks(doc.content).join("\n\n").replace(/\n{3,}/g, "\n\n").trim() + "\n";
+  return head + blocks(doc.content).join("\n\n").replace(/\n{3,}/g, "\n\n").trim() + "\n";
 }
 
 const DOCX_IMAGE = { "image/png": "png", "image/jpeg": "jpg", "image/jpg": "jpg", "image/gif": "gif", "image/bmp": "bmp" } as const;
@@ -99,9 +105,9 @@ async function pictureFor(src: string, width?: number): Promise<{ data: Uint8Arr
  * Letter with 1 inch margins, with lists, tables, pictures, links and every
  * text style as Word has them.
  */
-export async function toDocx(doc: PMJson, view: View): Promise<Blob> {
+export async function toDocx(doc: PMJson, view: View, format?: FrontInfo): Promise<Blob> {
   const d = await import("docx");
-  const { Document, Packer, Paragraph, TextRun, HeadingLevel, AlignmentType, ExternalHyperlink, ImageRun, PageBreak } = d;
+  const { Document, Packer, Paragraph, TextRun, HeadingLevel, AlignmentType, ExternalHyperlink, ImageRun, PageBreak, Header, PageNumber } = d;
   const { Table, TableRow, TableCell, WidthType, ShadingType, BorderStyle, LevelFormat } = d;
   type Child = InstanceType<typeof d.Paragraph> | InstanceType<typeof d.Table>;
   type Inline = InstanceType<typeof d.TextRun> | InstanceType<typeof d.ExternalHyperlink> | InstanceType<typeof d.ImageRun>;
@@ -122,11 +128,17 @@ export async function toDocx(doc: PMJson, view: View): Promise<Blob> {
     return new ImageRun({ type: pic.type, data: pic.data, transformation: { width: pic.w, height: pic.h }, altText: { name: String(n.attrs?.alt ?? "Picture"), description: String(n.attrs?.alt ?? ""), title: "" } });
   };
 
+  const cited = (list: unknown) => ((list as CiteRun[]) ?? []).map((r) => new TextRun({ text: r.text, italics: r.italic }));
+
   const runs = async (nodes: PMJson[] = [], extra: { bold?: boolean } = {}): Promise<Inline[]> => {
     const out: Inline[] = [];
     for (const n of nodes) {
       if (n.type === "hardBreak") {
         out.push(new TextRun({ break: 1 }));
+        continue;
+      }
+      if (n.type === "citation") {
+        out.push(...cited(n.attrs?.runs));
         continue;
       }
       if (n.type === "image") {
@@ -175,6 +187,11 @@ export async function toDocx(doc: PMJson, view: View): Promise<Blob> {
     const children = await runs(b.content, { bold: ctx.cell?.header });
     if (ctx.box) children.unshift(new TextRun({ text: ctx.box + " " }));
     const quoteLeft = ctx.quote * 720;
+    if (b.type === "heading" && b === doc.content?.[0] && format?.front) {
+      // The title the way the style has it: centred, the size of the text.
+      const title = (await runs(b.content, { bold: format.style !== "mla" })) as InstanceType<typeof TextRun>[];
+      return new Paragraph({ alignment: AlignmentType.CENTER, outlineLevel: 0, children: title });
+    }
     if (b.type === "heading") {
       const level = Math.min(3, Math.max(1, Number(b.attrs?.level) || 1));
       return new Paragraph({ heading: [HeadingLevel.HEADING_1, HeadingLevel.HEADING_2, HeadingLevel.HEADING_3][level - 1], alignment: align, children });
@@ -233,6 +250,14 @@ export async function toDocx(doc: PMJson, view: View): Promise<Blob> {
         case "pageBreak":
           out.push(new Paragraph({ children: [new PageBreak()] }));
           break;
+        case "worksCited":
+          out.push(
+            new Paragraph({ alignment: AlignmentType.CENTER, pageBreakBefore: true, children: [new TextRun({ text: String(b.attrs?.title ?? "Works Cited"), bold: format?.style === "apa" })] }),
+            ...((b.attrs?.entries as WorkEntry[]) ?? []).map(
+              (e) => new Paragraph({ children: cited(e.runs), indent: { left: TWIPS_PER_INCH / 2, hanging: TWIPS_PER_INCH / 2 } }),
+            ),
+          );
+          break;
         case "image": {
           const r = await image(b);
           if (r) out.push(new Paragraph({ alignment: AlignmentType.CENTER, children: [r] }));
@@ -272,6 +297,24 @@ export async function toDocx(doc: PMJson, view: View): Promise<Blob> {
 
   const children = await blocks(doc.content, { level: -1, quote: 0 });
 
+  const title = titleIn(doc);
+  const front = frontOf(format, title);
+  if (front) {
+    const own = front.kind === "page";
+    const lines = front.lines.flatMap((l) => [
+      ...Array.from({ length: l.gap ?? 0 }, () => new Paragraph({ children: [] })),
+      new Paragraph({ alignment: own ? AlignmentType.CENTER : undefined, children: [new TextRun({ text: l.text, bold: l.bold })] }),
+    ]);
+    children.unshift(...lines, ...(own ? [new Paragraph({ children: [new PageBreak()] })] : []));
+  }
+  const name = format ? headerName(format) : "";
+  const pageHeader = format?.pageNumbers
+    ? new Header({
+        children: [new Paragraph({ alignment: AlignmentType.RIGHT, children: [new TextRun({ children: [name ? `${name} ` : "", PageNumber.CURRENT] })] })],
+      })
+    : undefined;
+  const bareFirst = !!format && !!pageHeader && skipsFirst(format, title);
+
   const heading = (id: string, name: string, size: number) => ({
     id,
     name,
@@ -307,7 +350,9 @@ export async function toDocx(doc: PMJson, view: View): Promise<Blob> {
     },
     sections: [
       {
+        ...(pageHeader ? { headers: { default: pageHeader, ...(bareFirst ? { first: new Header({ children: [new Paragraph({ children: [] })] }) } : {}) } } : {}),
         properties: {
+          titlePage: bareFirst || undefined,
           page: {
             size: { width: 12240, height: 15840 },
             margin: { top: TWIPS_PER_INCH, right: TWIPS_PER_INCH, bottom: TWIPS_PER_INCH, left: TWIPS_PER_INCH },

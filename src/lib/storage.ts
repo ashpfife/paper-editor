@@ -1,10 +1,11 @@
 // IndexedDB for documents and the usage log; localStorage for settings.
 
 import { openDB, type DBSchema, type IDBPDatabase } from "idb";
-import type { Doc, LogEvent, Settings, Source } from "../types";
+import type { Doc, LogEvent, Settings, Source, Version } from "../types";
 import type { ChatMessage } from "../../shared/api";
 import { COMMANDS, defaultSettings, validateSettings } from "../commands/registry";
 import { normalizePlan } from "../editor/paragraphs";
+import { toDrop } from "./versions";
 
 /** Docs saved before the plan had idea / goal / info boxes get the new shape. */
 const upgradeDoc = (d: Doc): Doc => (d.plan ? { ...d, plan: normalizePlan(d.plan) } : d);
@@ -16,6 +17,8 @@ interface PaperDB extends DBSchema {
   sources: { key: string; value: Source; indexes: { docId: string } };
   /** Each paper's chat, keyed by doc id. */
   chats: { key: string; value: { docId: string; messages: ChatMessage[] } };
+  /** Earlier versions of each paper. */
+  versions: { key: string; value: Version; indexes: { docId: string } };
 }
 
 /**
@@ -26,7 +29,7 @@ export const dbBlocked = { value: false, listeners: new Set<() => void>() };
 
 let dbPromise: Promise<IDBPDatabase<PaperDB>> | null = null;
 function db() {
-  dbPromise ??= openDB<PaperDB>("paper-editor", 3, {
+  dbPromise ??= openDB<PaperDB>("paper-editor", 4, {
     blocked() {
       dbBlocked.value = true;
       dbBlocked.listeners.forEach((f) => f());
@@ -47,6 +50,9 @@ function db() {
       }
       if (oldVersion < 3) {
         d.createObjectStore("chats", { keyPath: "docId" });
+      }
+      if (oldVersion < 4) {
+        d.createObjectStore("versions", { keyPath: "id" }).createIndex("docId", "docId");
       }
     },
   });
@@ -73,6 +79,25 @@ export async function getSource(id: string): Promise<Source | undefined> {
 }
 export async function deleteSource(id: string): Promise<void> {
   await (await db()).delete("sources", id);
+}
+
+/** A paper's earlier versions, newest first. */
+export async function listVersions(docId: string): Promise<Version[]> {
+  return (await (await db()).getAllFromIndex("versions", "docId", docId)).sort((a, b) => b.at - a.at);
+}
+/** Keeps a version, and lets old unnamed ones go (see versions.ts). */
+export async function addVersion(v: Omit<Version, "id" | "size">): Promise<Version> {
+  const full: Version = { ...v, id: crypto.randomUUID(), size: JSON.stringify(v.content ?? null).length };
+  const d = await db();
+  await d.put("versions", full);
+  for (const id of toDrop(await listVersions(v.docId), v.at)) await d.delete("versions", id);
+  return full;
+}
+export async function putVersion(v: Version): Promise<void> {
+  await (await db()).put("versions", v);
+}
+export async function deleteVersion(id: string): Promise<void> {
+  await (await db()).delete("versions", id);
 }
 
 export async function listDocs(): Promise<Doc[]> {
@@ -126,6 +151,12 @@ export function loadSettings(): Settings {
       const k = parsed.keys?.[c.id];
       if (typeof k === "string") merged.keys[c.id] = k;
     }
+    // A command added since the keys were chosen takes a free one if its own is in use.
+    for (const c of COMMANDS) {
+      if (typeof parsed.keys?.[c.id] === "string") continue;
+      const taken = new Set([merged.trigger, ...COMMANDS.filter((o) => o.id !== c.id).map((o) => merged.keys[o.id])]);
+      if (taken.has(merged.keys[c.id])) merged.keys[c.id] = [..."qwertyuiopasdfghjklzxcvbnm1234567890"].find((x) => !taken.has(x)) ?? merged.keys[c.id];
+    }
     return validateSettings(merged) ? base : merged;
   } catch {
     return base;
@@ -151,6 +182,8 @@ export type Backup = {
   docs: Doc[];
   sources: Source[];
   chats: { docId: string; messages: ChatMessage[] }[];
+  /** The versions you named. */
+  versions?: Version[];
 };
 
 export async function exportAll(): Promise<Backup> {
@@ -162,6 +195,7 @@ export async function exportAll(): Promise<Backup> {
     docs: await d.getAll("docs"),
     sources: await d.getAll("sources"),
     chats: await d.getAll("chats"),
+    versions: (await d.getAll("versions")).filter((v) => v.reason === "named"),
   };
 }
 
@@ -175,7 +209,7 @@ export async function importAll(raw: unknown): Promise<{ added: number; updated:
     throw new Error("That file isn't an Inkling backup.");
   }
   const d = await db();
-  const tx = d.transaction(["docs", "sources", "chats"], "readwrite");
+  const tx = d.transaction(["docs", "sources", "chats", "versions"], "readwrite");
   let added = 0;
   let updated = 0;
   let kept = 0;
@@ -198,17 +232,20 @@ export async function importAll(raw: unknown): Promise<{ added: number; updated:
   for (const c of b.chats ?? []) {
     if (c && taken.has(c.docId)) await tx.objectStore("chats").put(c);
   }
+  for (const v of b.versions ?? []) {
+    if (v && taken.has(v.docId)) await tx.objectStore("versions").put(v);
+  }
   await tx.done;
   return { added, updated, kept };
 }
 
 /** Everything a deleted paper had, so "Undo" can put it back. */
-export type DeletedPaper = { doc: Doc; sources: Source[]; chat: ChatMessage[] };
+export type DeletedPaper = { doc: Doc; sources: Source[]; chat: ChatMessage[]; versions: Version[] };
 
-/** Deletes a paper with its sources and chat. Resolves to what was removed. */
+/** Deletes a paper with its sources, chat and versions. Resolves to what was removed. */
 export async function deleteDoc(id: string): Promise<DeletedPaper | null> {
   const d = await db();
-  const tx = d.transaction(["docs", "sources", "chats"], "readwrite");
+  const tx = d.transaction(["docs", "sources", "chats", "versions"], "readwrite");
   const doc = await tx.objectStore("docs").get(id);
   if (!doc) {
     await tx.done;
@@ -219,19 +256,33 @@ export async function deleteDoc(id: string): Promise<DeletedPaper | null> {
   await tx.objectStore("docs").delete(id);
   for (const s of sources) await tx.objectStore("sources").delete(s.id);
   await tx.objectStore("chats").delete(id);
+  const versions = await tx.objectStore("versions").index("docId").getAll(id);
+  for (const v of versions) await tx.objectStore("versions").delete(v.id);
   await tx.done;
   if (getLastDocId() === id) localStorage.removeItem(LAST_DOC_KEY);
-  return { doc, sources, chat };
+  return { doc, sources, chat, versions };
 }
 
 /** Puts a deleted paper back exactly as it was. */
 export async function restoreDeleted(p: DeletedPaper): Promise<void> {
   const d = await db();
-  const tx = d.transaction(["docs", "sources", "chats"], "readwrite");
+  const tx = d.transaction(["docs", "sources", "chats", "versions"], "readwrite");
   await tx.objectStore("docs").put(p.doc);
+  for (const v of p.versions) await tx.objectStore("versions").put(v);
   for (const s of p.sources) await tx.objectStore("sources").put(s);
   if (p.chat.length) await tx.objectStore("chats").put({ docId: p.doc.id, messages: p.chat });
   await tx.done;
+}
+
+/** Editor content with its citations pointed at other sources. */
+export function remapIds(content: unknown, ids: Map<string, string>): unknown {
+  if (Array.isArray(content)) return content.map((x) => remapIds(x, ids));
+  if (!content || typeof content !== "object") return content;
+  const n = content as { type?: string; attrs?: Record<string, unknown>; content?: unknown[] };
+  const swap = (list: unknown) => (Array.isArray(list) ? list.map((x: { id: string }) => ({ ...x, id: ids.get(x.id) ?? x.id })) : list);
+  const attrs =
+    n.type === "citation" ? { ...n.attrs, items: swap(n.attrs?.items) } : n.type === "worksCited" ? { ...n.attrs, entries: swap(n.attrs?.entries) } : n.attrs;
+  return { ...n, ...(attrs ? { attrs } : {}), ...(n.content ? { content: remapIds(n.content, ids) } : {}) };
 }
 
 /** A copy of a paper (and its sources), titled "… (copy)". */
@@ -240,11 +291,20 @@ export async function duplicateDoc(id: string): Promise<Doc | null> {
   const doc = await d.get("docs", id);
   if (!doc) return null;
   const now = Date.now();
-  const copy: Doc = { ...structuredClone(doc), id: crypto.randomUUID(), title: `${doc.title} (copy)`, createdAt: now, updatedAt: now };
   const sources = await d.getAllFromIndex("sources", "docId", id);
+  // The copy's sources are its own, so its citations point at those.
+  const ids = new Map(sources.map((s) => [s.id, crypto.randomUUID()]));
+  const copy: Doc = {
+    ...structuredClone(doc),
+    content: remapIds(doc.content, ids),
+    id: crypto.randomUUID(),
+    title: `${doc.title} (copy)`,
+    createdAt: now,
+    updatedAt: now,
+  };
   const tx = d.transaction(["docs", "sources"], "readwrite");
   await tx.objectStore("docs").put(copy);
-  for (const s of sources) await tx.objectStore("sources").put({ ...s, id: crypto.randomUUID(), docId: copy.id });
+  for (const s of sources) await tx.objectStore("sources").put({ ...s, id: ids.get(s.id)!, docId: copy.id });
   await tx.done;
   return copy;
 }

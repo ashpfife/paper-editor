@@ -73,6 +73,29 @@ export function mockSynonym(r: SynonymRequest): SynonymResponse {
   return { options: [`${key} (alt 1)`, `${key} (alt 2)`, `${key} (alt 3)`].filter((o) => o.split(" ").length <= 3) };
 }
 
+/** A few mistakes the computer's own check lets through, and one that needs the writer. */
+const PROOF: [RegExp, string, string, boolean][] = [
+  [/\bcould of\b/gi, "could have", "“Of” is a mishearing of “have”.", true],
+  [/\bloose their\b/gi, "lose their", "“Loose” means not tight.", true],
+  [/\bless workers\b/gi, "fewer workers", "Workers can be counted.", false],
+];
+export function mockProofread(paragraphs: string[]) {
+  return {
+    issues: paragraphs.flatMap((text, i) =>
+      PROOF.flatMap(([re, fix, why, sure]) =>
+        [...text.matchAll(re)].map((m) => ({ p: i + 1, wrong: m[0], before: text.slice(Math.max(0, m.index - 12), m.index), fix, why, sure })),
+      ),
+    ),
+  };
+}
+
+/** A few real words the computer's own check doesn't have. */
+const REAL_WORDS = ["Zorblatt", "Ricapito", "Chamounix", "picaro", "heteroglossia"];
+export function mockWords(asked: string[]) {
+  const lower = new Set(asked.map((w) => w.toLowerCase()));
+  return { real: REAL_WORDS.filter((w) => lower.has(w.toLowerCase())) };
+}
+
 const REPHRASE: Table = {
   "have made the decision to cut": { plain: ["have chosen to cut", "have decided to cut", "are cutting", "have cut"] },
   "due to the fact that": { plain: ["because", "since", "as"] },
@@ -163,6 +186,20 @@ export function mockPool(r: SourcePoolRequest): SourcePoolResponse {
     author: byLine ? byLine[1] : null,
     year,
     summary: trimWords(sentences[0] ?? firstLine, 30),
+    details: {
+      kind: "article",
+      authors: byLine ? byLine[1].split(/ (?:and|&) /).map((family) => ({ family, given: "" })) : [],
+      container: /^\s*Published in (.+?)\.?$/m.exec(r.text)?.[1] ?? null,
+      editors: [],
+      publisher: null,
+      month: null,
+      day: null,
+      volume: null,
+      issue: null,
+      pages: null,
+      doi: /\b10\.\d{4,}\/[^\s,;]+/.exec(r.text)?.[0] ?? null,
+      url: null,
+    },
     passages: sentences.slice(1).map((s) => ({ text: trimWords(s, 20), quote: s, page: pageOf(s) })),
   };
 }

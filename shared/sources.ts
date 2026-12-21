@@ -2,6 +2,7 @@
 // citation labels, and choosing which points the other endpoints see.
 
 import type { SourceBrief, SourceDigest, SourcePassage, SourcePoint, SourcePool, SourceStance } from "./api";
+import { checkFound } from "./cite";
 import { cleanOption, wordCount } from "./rules";
 
 /**
@@ -108,11 +109,13 @@ export function processPool(raw: SourcePool, text: string | null): SourcePool | 
     if (passages.length >= MAX_PASSAGES) break;
   }
   if (!passages.length) return null;
+  const details = checkFound(raw.details, normalized == null ? null : (s) => normalized.includes(normalizeForMatch(s)) && !!normalizeForMatch(s));
   return {
     title: cleanOption(raw.title) || "Untitled source",
     author: raw.author ? cleanOption(raw.author) || null : null,
     year: raw.year && /\d{4}/.test(raw.year) ? raw.year.match(/\d{4}/)![0] : null,
     summary: cleanOption(raw.summary).split(/\s+/).slice(0, 60).join(" "),
+    ...(details ? { details } : {}),
     passages,
     ...(normalized == null ? { unchecked: true } : {}),
   };

@@ -121,6 +121,8 @@ route("rephrase", H.rephrase);
 route("opener", H.opener);
 route("next", H.next);
 route("coverage", H.coverage);
+route("proofread", H.proofread);
+route("words", H.words);
 route("setup", H.setup);
 // The one-request reading; the app now reads in two stages (below). Kept for
 // scripts/bench-sources.ts, which compares the two.

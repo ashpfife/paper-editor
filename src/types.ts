@@ -1,4 +1,6 @@
 import type { CoverageStatus, SourceDigest, SourceMedia, SourcePool } from "../shared/api";
+import type { CiteDetails, CiteStyle } from "../shared/cite";
+import type { Feature, WritingMode } from "../shared/modes";
 
 export type CommandId =
   | "synonym"
@@ -8,6 +10,7 @@ export type CommandId =
   | "panel"
   | "documents"
   | "sources"
+  | "cite"
   | "chat"
   | "plan"
   | "setup"
@@ -19,7 +22,8 @@ export type Source = {
   docId: string;
   /** File name, or the name given to pasted text. */
   name: string;
-  kind: "pdf" | "docx" | "text" | "paste" | "image";
+  /** "manual": typed in by hand (a book on the desk), so there's nothing to read. */
+  kind: "pdf" | "docx" | "text" | "paste" | "image" | "manual";
   /** Empty for images and scanned PDFs, which are read from `media`. */
   text: string;
   /** An image, or a scanned PDF, sent to the model as it is. */
@@ -37,6 +41,8 @@ export type Source = {
   digest?: SourceDigest;
   /** The thesis and points the digest was ranked against (see digestKeyOf). */
   digestKey?: string;
+  /** For citations, as the writer corrected them; until then they come from the reading. */
+  details?: CiteDetails;
   /** Set when the source came from the paper's sources folder. */
   folder?: { name: string; size: number; mtimeMs: number };
 };
@@ -46,6 +52,10 @@ export type Status = CoverageStatus;
 export type Doc = {
   id: string;
   title: string; // first line of the draft, or "Untitled"
+  /** What kind of writing it is; an essay when not set. */
+  mode?: WritingMode;
+  /** Parts turned on or off by hand; the rest follow the mode. */
+  features?: Partial<Record<Feature, boolean>>;
   createdAt: number;
   updatedAt: number;
   setup: {
@@ -70,6 +80,35 @@ export type Doc = {
   sourceFolder?: string;
   /** The writer's plan, one entry per paragraph of the paper, in order. */
   plan?: PlanEntry[];
+  /** How the paper is laid out and cited, once the writer has chosen. */
+  format?: PaperFormat;
+};
+
+/** MLA, APA or Chicago: citations, page numbers and the first page. */
+export type PaperFormat = {
+  style: CiteStyle;
+  /** The heading (MLA) or title page (APA, Chicago). */
+  front: boolean;
+  pageNumbers: boolean;
+  author: string;
+  instructor: string;
+  course: string;
+  school: string;
+  date: string;
+};
+
+/** A saved state of a paper, to go back to. */
+export type Version = {
+  id: string;
+  docId: string;
+  at: number;
+  /** "auto": saved as you wrote. "named": you asked. "before": just before a restore or a big cut. */
+  reason: "auto" | "named" | "before";
+  name?: string;
+  words: number;
+  /** Length of the content when saved, to keep the total in bounds. */
+  size: number;
+  content: unknown;
 };
 
 export type Settings = {
@@ -90,11 +129,12 @@ export type LogEvent = {
   pickedIndex?: number;
 };
 
-/** One paragraph's plan. `points` is one per line, as typed. */
+/** One paragraph's plan. `section` marks the first paragraph of a titled section. */
 export type PlanEntry = {
   id: string;
   type: import("../shared/api").ParagraphType;
   idea: string;
   goal: string;
   info: string;
+  section?: import("../shared/api").PlanSection;
 };

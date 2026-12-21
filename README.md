@@ -2,8 +2,8 @@
 
 **A hint when you're stuck. The writing stays yours.**
 
-Inkling is a writing app for papers and everything else you'd write in Word or
-Google Docs. It has the tools you expect: fonts, sizes, lists, tables, pictures,
+Inkling is a writing app for essays, reports, stories and everything else you'd
+write in Word or Google Docs. It has the tools you expect: fonts, sizes, lists, tables, pictures,
 links, and spelling and grammar checking. It also has a quiet helper for the
 moments you're stuck: a better word, a way to start the next sentence, which
 direction to take next. It never writes your sentences for you.
@@ -11,7 +11,7 @@ direction to take next. It never writes your sentences for you.
 It runs on your own computer, as a desktop app or in your browser. Your papers
 stay on your computer. The spelling and grammar check runs on your computer
 too. Only the text the AI helper needs is sent to Anthropic (the company behind
-Claude), with your own API key, and only when you ask for help.
+Claude), with your own API key. [Privacy](#privacy) says what is sent, and when.
 
 ![The Inkling mark: an ink drop with a caret and a spark](public/icon.png)
 
@@ -36,13 +36,72 @@ Claude), with your own API key, and only when you ask for help.
   Click or right-click one for suggestions, *Ignore*, or *Add to dictionary*.
   `F7` jumps to the next one. Choose American, British, Canadian, Australian
   or Indian English in Settings → Spelling & grammar. It runs offline, on your
-  computer, so nothing you write is sent anywhere to be checked.
+  computer. Names from your sources, your assignment and your citations aren't
+  marked, nor is a name you use more than once.
+- **AI proofreading**, if you turn it on (the spelling menu, Settings or
+  `Ctrl+/`). Claude reads each paragraph once you finish it and marks in orange
+  what the offline check can't see: a wrong word, a slip in tense, a sentence
+  that broke. It can suggest fixes, or fix clear mistakes as you write. Every
+  fix is marked, with your own words one click away. It leaves quotations and
+  your style alone. It also looks up words the spelling check doesn't know and
+  adds the real ones (names, terms, foreign words) to your dictionary, so they
+  stop being marked. Settings shows which ones it added. A word you take out
+  stays out.
 - **Find and replace** (`Ctrl+F`, `Ctrl+H`), undo and redo, word count, and
   a focus mode that hides everything but the page.
 - **Export** to Word (.docx), PDF, Markdown or plain text. The Word export
   keeps fonts, sizes, colours, highlights, lists, checklists, tables, links,
   pictures, alignment and page breaks. Copying as rich text pastes cleanly
   into Word and Google Docs.
+
+**For any kind of writing**
+
+Pick what you're writing when you start: an **essay**, a **report**, a **story**
+or something **freeform**. The boxes, the plan and the AI follow. A story has a
+premise and events instead of a thesis and points, scenes and a climax instead
+of body paragraphs, and no assignment or citations. Turn any part on or off for
+one paper with *Turn parts on or off* in its setup.
+
+**Plan it in sections** (`| l`)
+
+- Write an idea for each paragraph, with notes under it. Add a goal if it helps.
+- Group paragraphs under a titled section ("Introduction", "Methods", "The
+  storm") with a role. Naming it is often enough: "Methods" picks its own role.
+- *Save and add the titles to the page* puts the titles in as headings. The side
+  panel then follows the headings, so an extra paragraph in one section doesn't
+  shift the plan for the next.
+- Start from your points, from a ready-made structure, or from the headings
+  already in your draft.
+
+**Everything a class paper needs**
+
+- **Citations** in MLA 9, APA 7 or Chicago author-date. `| t` cites a source, or
+  a quote from it with the quotation marks and page. The Works Cited or
+  References list builds itself, and everything follows when you change style.
+  Sources can also be typed in by hand or pasted as BibTeX or RIS. Inkling
+  finds a source's details by reading it, so check them against the source.
+- **Paper format:** the MLA heading or an APA or Chicago title page, page
+  numbers, and Times New Roman double spaced, in the page, Word and PDF.
+- **Revise:** a tab in the side panel that points out long sentences, wordy and
+  vague phrases, repeated words, passive voice and paragraphs that need a
+  source. It runs on your computer. You make the changes.
+- **Outline:** your headings and the first sentence of every paragraph, to
+  check the argument and jump around.
+- **Read aloud**, with your computer's own voices, a sentence at a time.
+- **Earlier versions**, kept as you write. See what changed, word by word, and
+  go back to any of them.
+- **Open Word, Markdown and text files** (`Ctrl+O`) and carry on writing. The
+  file itself isn't changed.
+
+**Planned it with another AI?**
+
+Choose *Bring in a plan* (in the new-paper screen, the paragraph plan, the ⋯
+menu or `Ctrl+/`). Copy the prompt it gives you into the chat where you planned
+the paper. The AI answers with a small file, `inkling-plan.md`. Drop it into
+Inkling (or paste the answer), check what was found, and your thesis, points,
+sections and paragraph plans are filled in. The prompt tells the AI to use only what you
+planned and not to write any of the paper. Reading the file happens on your
+computer. Opening a plan file from Home starts a new paper with it.
 
 **Help when you're stuck** (press `|`, then a letter)
 
@@ -51,14 +110,15 @@ Claude), with your own API key, and only when you ask for help.
 - `| n`: three directions for what to say next.
 - `| c`: a chat about your paper that answers from your own sources, with quotes.
 - `| r`: your sources (PDFs, Word files, text, photos of pages), read in full.
-- `| l`: a plan for each paragraph.
+- `| l`: a plan for each section and paragraph.
+- `| t`: a citation (see above).
 
 **Easy to find your way around**
 
 - A toolbar and formatting bar for everything, with the shortcut in each tooltip.
 - `Ctrl+/` opens the command palette: type what you want to do.
 - `F1` opens the guide, which lists every shortcut.
-- A home screen with your papers: search, duplicate, delete (with undo), and backups.
+- A home screen that shows each paper as its page: search, duplicate, delete (with undo), and backups.
 - Light and dark themes, zoom, adjustable margins, and pop-out windows for the
   chat and side panel.
 
@@ -99,7 +159,7 @@ Inkling → Check for Updates…).
   running from the disk image instead of Applications, the download page
   opens instead.
 - **Coming from Paper Editor 0.1.x?** Those versions can't update themselves.
-  Install Inkling 0.2.0 from the Releases page once (it keeps your papers and
+  Install the newest Inkling from the Releases page once (it keeps your papers and
   settings). Every update after that is one click.
 
 ### Moving papers between the browser and the app
@@ -148,10 +208,18 @@ To update the browser version, download it again and start it the same way.
 - Your papers are saved on your computer: in the app's own storage, or in the
   browser's storage for the browser version.
 - The spelling and grammar check ([Harper](https://writewithharper.com)) runs
-  entirely on your computer. Your writing is never sent anywhere to be checked.
+  entirely on your computer.
+- AI proofreading is off until you turn it on. While it's on, each paragraph is
+  sent to Anthropic once you finish it, and again if you change it. So is each
+  word the spelling check doesn't know, once, with a few of the words around it
+  (these can come from a quotation). The answers are kept on your computer.
+- Revise, versions, citations and plan files are worked out on your computer.
+  Read aloud uses only voices installed on it.
 - The AI helper sends only what each request needs (for example, the
   paragraph you're in, your thesis, and your sources) to Anthropic, using
-  your own key, and only when you ask for help.
+  your own key. That happens when you ask for help, when you add an assignment
+  or a source, and, if the paper has an assignment or points, after a new
+  paragraph, to tick off what the draft covers.
 - The desktop app checks GitHub for new versions. That sends no data about you
   or your writing.
 
@@ -192,7 +260,9 @@ Press the trigger (`|` by default), then a letter. A hint at the cursor lists th
 | `\| o` | Three sentence openers (4–8 words). A number inserts one; you finish the sentence |
 | `\| c` | Chat about your paper, on the left (Esc goes back to writing) |
 | `\| r` | Sources: the sources folder, add files, paste text, see each source's points |
-| `\| l` | Paragraph plan: a type, idea, goal and notes for each paragraph |
+| `\| l` | The plan: titled sections, and an idea and notes for each paragraph |
+| `\| t` or `Ctrl+Alt+C` | Cite a source or a quote |
+| `Ctrl+O` | Open a Word, Markdown or text file |
 | `\| p` | Show or hide the side panel |
 | `\| d` | Your papers |
 | `\| e` | Edit the setup (assignment, thesis, points, sources folder) |
@@ -227,7 +297,8 @@ Photos of pages and scanned PDFs are read from the picture. They're marked
 Help with a word or a sentence opener costs a fraction of a cent. Reading a
 typical article costs well under $0.05; a very long source about $0.15–0.25,
 once. A chat message with a few articles costs a cent or two. The spelling and
-grammar check is free and offline.
+grammar check is free and offline. AI proofreading, if you turn it on, makes a
+small request for every paragraph or so.
 
 ## Settings → AI: a model for each task
 

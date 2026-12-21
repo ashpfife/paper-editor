@@ -1,5 +1,8 @@
 // Request and response shapes for the five endpoints. Shared by client and server.
 
+import type { FoundDetails } from "./cite";
+import type { WritingMode } from "./modes";
+
 export type Relation = "synonym" | "antonym";
 export type Intensity = "stronger" | "weaker" | null;
 
@@ -19,6 +22,7 @@ export type SynonymResponse = { options: string[] };
  * sentence, cleaner or a better fit for the essay. Goes to the smart model.
  */
 export type RephraseRequest = {
+  mode?: WritingMode;
   target: string;
   sentence: string;
   previousSentence: string;
@@ -41,10 +45,31 @@ export const PARAGRAPH_TYPES = [
   { id: "rebuttal", label: "Rebuttal" },
   { id: "transition", label: "Transition" },
   { id: "conclusion", label: "Conclusion" },
+  { id: "abstract", label: "Abstract" },
+  { id: "literature", label: "Literature review" },
+  { id: "methods", label: "Methods" },
+  { id: "results", label: "Results" },
+  { id: "discussion", label: "Discussion" },
+  { id: "limitations", label: "Limitations" },
+  { id: "opening", label: "Opening" },
+  { id: "scene", label: "Scene" },
+  { id: "rising", label: "Rising action" },
+  { id: "turn", label: "Turning point" },
+  { id: "climax", label: "Climax" },
+  { id: "ending", label: "Ending" },
+  { id: "flashback", label: "Flashback" },
+  { id: "description", label: "Description" },
+  { id: "dialogue", label: "Dialogue" },
+  { id: "moment", label: "Moment" },
+  { id: "reflection", label: "Reflection" },
+  { id: "question", label: "Question" },
   { id: "other", label: "Other" },
 ] as const;
 export type ParagraphType = (typeof PARAGRAPH_TYPES)[number]["id"];
 export const paragraphTypeLabel = (t: string) => PARAGRAPH_TYPES.find((p) => p.id === t)?.label ?? "Body";
+
+/** A titled part of the paper, and what it's for. */
+export type PlanSection = { title: string; role: ParagraphType };
 
 /** The writer's plan for one paragraph of the paper. */
 export type ParagraphPlan = {
@@ -55,10 +80,17 @@ export type ParagraphPlan = {
   goal: string;
   /** The material for it: evidence, quotes, figures, notes (free text, can be long). */
   info: string;
+  /** Set on the first paragraph of a titled section, which runs to the next one. */
+  section?: PlanSection;
 };
 
 /** The plan for the paragraph the cursor is in (1-based), when there is one. */
-export type CurrentPlan = { paragraph: number; of: number } & ParagraphPlan;
+export type CurrentPlan = {
+  paragraph: number;
+  of: number;
+  /** The section it's in, and which of its paragraphs it is. */
+  section?: PlanSection & { paragraph: number; of: number };
+} & Omit<ParagraphPlan, "section">;
 
 export type SetupPayload = {
   assignment: string;
@@ -134,6 +166,8 @@ export type SourcePool = {
   author: string | null;
   year: string | null;
   summary: string;
+  /** For the list of works cited: only what the source itself says. */
+  details?: FoundDetails;
   /** Most important first. */
   passages: SourcePassage[];
   /** Read from a picture: the quotes could not be checked against text. */
@@ -164,6 +198,7 @@ export type SourceBrief = {
 };
 
 export type OpenerRequest = {
+  mode?: WritingMode;
   setup: SetupPayload;
   /** The writer's sources, most relevant points only. */
   sources?: SourceBrief[];
@@ -178,6 +213,7 @@ export type OpenerResponse = { openers: string[] };
 
 export type DirectionKind = "claim" | "point" | "requirement" | "source";
 export type NextRequest = {
+  mode?: WritingMode;
   setup: SetupPayload;
   sources?: SourceBrief[];
   coverage: {
@@ -192,6 +228,7 @@ export type NextResponse = { directions: { text: string; kind: DirectionKind }[]
 
 export type CoverageStatus = "not_started" | "in_progress" | "covered";
 export type CoverageRequest = {
+  mode?: WritingMode;
   requirements: { id: string; text: string }[];
   skeleton: { thesis: string; points: string[] };
   /** What the writer has read, so citation requirements can be judged. */
@@ -207,6 +244,37 @@ export type CoverageResponse = {
 
 export type SetupRequest = { assignment: string };
 export type SetupResponse = { requirements: string[]; wordTarget: number | null };
+
+/** AI proofreading: paragraphs the writer has finished with, checked for mistakes. */
+export type ProofreadRequest = {
+  mode?: WritingMode;
+  dialect: "us" | "uk" | "au" | "ca" | "in";
+  paragraphs: string[];
+};
+export type ProofreadIssue = {
+  /** 0-based index into `paragraphs`. */
+  paragraph: number;
+  /** Where in it, in UTF-16 units. */
+  start: number;
+  end: number;
+  /** What to put there. */
+  fix: string;
+  /** Why, in a few words. */
+  why: string;
+  /** Plainly a mistake (safe to fix without asking), not a judgement call. */
+  sure: boolean;
+};
+export type ProofreadResponse = { issues: ProofreadIssue[] };
+
+/** Words the spelling check doesn't know: which are real? */
+export type WordsRequest = {
+  mode?: WritingMode;
+  dialect: ProofreadRequest["dialect"];
+  /** Each with a few of the words around it. */
+  words: { word: string; near: string }[];
+};
+/** The real ones, as a dictionary would print them. */
+export type WordsResponse = { real: string[] };
 
 export type HealthResponse = {
   ok: true;
@@ -224,6 +292,7 @@ export const TASKS = [
   { id: "rephrase", label: "Rewording a phrase", hint: "Has 6 s" },
   { id: "opener", label: "Sentence openers", hint: "Has 3 s" },
   { id: "next", label: "What next", hint: "Has 4 s" },
+  { id: "proofread", label: "Proofreading", hint: "In the background, when you turn it on" },
   { id: "coverage", label: "Requirement checking", hint: "In the background" },
   { id: "setup", label: "Reading the assignment", hint: "In the background" },
   { id: "source", label: "Reading sources", hint: "In the background; long documents" },
@@ -236,6 +305,7 @@ export const DEFAULT_MODELS: Record<AiTask, string> = {
   rephrase: "claude-sonnet-5-5",
   opener: "claude-sonnet-5-5",
   next: "claude-sonnet-5-5",
+  proofread: "claude-sonnet-5-5",
   coverage: "claude-sonnet-5-5",
   setup: "claude-sonnet-5-5",
   source: "claude-sonnet-5-5",
@@ -288,11 +358,14 @@ export type ChatSource = {
 export type ChatMessage = { role: "user" | "assistant"; content: string };
 
 export type ChatRequest = {
+  mode?: WritingMode;
   setup: { assignment: string; thesis: string; points: string[]; requirements: string[] };
   /** The paragraph-by-paragraph plan, in order. */
   plan?: ParagraphPlan[];
   /** Which paragraph (1-based) the cursor is in. */
   cursorParagraph?: number;
+  /** Which paragraph of the plan (1-based) that is, when it's a different one. */
+  cursorPlanned?: number;
   /** The whole draft as it is now. */
   draft: string;
   sources: ChatSource[];
@@ -306,6 +379,8 @@ export const GIVE_UP_MS = {
   rephrase: 6000,
   opener: 3000,
   next: 4000,
+  proofread: 15000,
+  words: 15000,
   coverage: 8000,
   setup: 8000,
   /** Reading a whole source runs in the background, so it gets much longer. */

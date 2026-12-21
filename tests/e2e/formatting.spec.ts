@@ -6,7 +6,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import JSZip from "jszip";
-import { editorFocused, startServer, stopServer } from "./helpers";
+import { editorFocused, shot, startServer, stopServer } from "./helpers";
 
 test.beforeAll(() => startServer());
 test.afterAll(() => stopServer());
@@ -189,6 +189,104 @@ test("format bar: fonts, sizes, styles, colours, alignment, lists, tables, links
   await page.keyboard.type("strikethrough");
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("palette")).toHaveCount(0);
+});
+
+test("AI proofreading: off until asked, suggests, fixes clear mistakes, puts them back", async ({ page }) => {
+  const sent: any[] = [];
+  page.on("request", (r) => r.url().endsWith("/api/proofread") && sent.push(JSON.parse(r.postData() ?? "{}")));
+  await startPaper(page);
+  await page.keyboard.type("They could of stayed at home all year.");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("There were less workers in the office.");
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(1500);
+  expect(sent).toHaveLength(0);
+
+  // Suggest: both paragraphs are read, once, and the one that needs the writer is only marked.
+  await page.getByTestId("fb-check").click();
+  await page.getByTestId("proof-suggest").click();
+  await expect(page.locator(".lint-ai", { hasText: "less" })).toHaveCount(1, { timeout: 15_000 });
+  expect(sent.flatMap((b) => b.paragraphs)).toEqual(["They could of stayed at home all year.", "There were less workers in the office."]);
+  await expect(page.locator(".prose")).toContainText("could of");
+  await page.locator(".lint-ai", { hasText: "less" }).click();
+  await expect(page.getByTestId("check-card")).toContainText("Workers can be counted.");
+  await shot(page, "proof-card");
+  await page.getByTestId("check-ignore").click();
+  await expect(page.locator(".lint-ai", { hasText: "less" })).toHaveCount(0);
+
+  // Fix: a clear mistake goes by itself once the cursor is elsewhere, and says so.
+  await page.keyboard.press("Control+/");
+  await page.keyboard.type("proofreading fix clear mistakes");
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".prose p").first()).toHaveText("They could have stayed at home all year.", { timeout: 15_000 });
+  await expect(page.locator(".lint-fixed")).toHaveText(["have"]);
+  await expect(page.getByTestId("toast").last()).toContainText("Fixed “of”.");
+  await shot(page, "proof-fixed");
+  // One click shows what it was, another puts it back, and it isn't fixed again.
+  await page.locator(".lint-fixed").click();
+  await expect(page.getByTestId("check-card")).toContainText("Fixed for you");
+  await page.getByTestId("check-fix").click();
+  await expect(page.locator(".prose p").first()).toHaveText("They could of stayed at home all year.");
+  await page.keyboard.press("Control+End");
+  await page.waitForTimeout(2500);
+  await expect(page.locator(".prose p").first()).toHaveText("They could of stayed at home all year.");
+
+  // The paragraph being written is left alone until the writer moves on; Ctrl+Z takes a fix back for good.
+  await page.keyboard.type("Some of them loose their patience.");
+  await page.waitForTimeout(1500);
+  await expect(page.locator(".prose")).toContainText("loose their");
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".prose")).toContainText("lose their patience", { timeout: 15_000 });
+  await page.keyboard.press("Control+z");
+  await expect(page.locator(".prose")).toContainText("loose their");
+  await page.waitForTimeout(2500);
+  await expect(page.locator(".prose")).toContainText("loose their");
+  // Nothing was read twice.
+  const all = sent.flatMap((b) => b.paragraphs);
+  expect(new Set(all).size).toBe(all.length);
+});
+
+test("spelling: names and terms the paper vouches for aren't marked", async ({ page }) => {
+  await startPaper(page);
+  await page.evaluate(() =>
+    (window as any).__paper.editor.commands.setContent(
+      "<p>As Riggan writes, the picaro plays (qtd. in Riggan 45).</p><p>The <em>pícaro</em> is a pose.</p><p>They met at Chamounix, and left Chamounix at dawn.</p><p>It was a recieved idea from Zorblatt.</p>",
+    ),
+  );
+  await expect(page.locator(".lint-spelling", { hasText: "recieved" })).toHaveCount(1, { timeout: 30_000 });
+  await expect(page.locator(".lint-spelling", { hasText: "Zorblatt" })).toHaveCount(1);
+  for (const w of ["Riggan", "qtd", "pícaro", "Chamounix"]) await expect(page.locator(".lint-spelling", { hasText: w })).toHaveCount(0);
+});
+
+test("AI proofreading puts real words in the dictionary, and a word taken out stays out", async ({ page }) => {
+  const sent: any[] = [];
+  page.on("request", (r) => r.url().endsWith("/api/words") && sent.push(...JSON.parse(r.postData() ?? "{}").words));
+  await startPaper(page);
+  await page.keyboard.type("Heteroglossia is what Zorblatt's critics recieved.");
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".lint-spelling")).toHaveCount(3, { timeout: 30_000 });
+  await page.waitForTimeout(1500);
+  expect(sent).toHaveLength(0); // off until asked
+
+  await page.getByTestId("fb-check").click();
+  await page.getByTestId("proof-suggest").click();
+  await expect(page.locator(".lint-spelling")).toHaveText(["recieved"], { timeout: 15_000 });
+  expect(sent.map((w) => w.word)).toEqual(["Heteroglossia", "Zorblatt", "recieved"]);
+  await expect(page.getByTestId("toast").last()).toContainText("to your dictionary.");
+  await shot(page, "dict-toast");
+
+  // Settings shows what it added; one taken out is marked again and isn't looked up twice.
+  await page.keyboard.press("Control+/");
+  await page.keyboard.type("spelling language");
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("dict-word")).toHaveText(["heteroglossia", "Zorblatt"]);
+  await shot(page, "dict-settings");
+  await page.getByRole("button", { name: "Remove Zorblatt" }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".lint-spelling")).toHaveText([/Zorblatt/, "recieved"], { timeout: 15_000 });
+  await page.waitForTimeout(2000);
+  await expect(page.locator(".lint-spelling")).toHaveCount(2);
+  expect(sent).toHaveLength(3);
 });
 
 test("spelling and grammar: underlines, suggestions, ignore, dictionary, F7", async ({ page }) => {

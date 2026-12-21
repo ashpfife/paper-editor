@@ -7,6 +7,7 @@
 import type { MouseEvent, ReactNode } from "react";
 import type { Editor } from "@tiptap/react";
 import type { Settings } from "../types";
+import type { Feature } from "../../shared/modes";
 import { ACTION_BY_ID, keysFor, MOD, type ActionId } from "../lib/actions";
 import { Icon, Mark, type IconName } from "./Icon";
 import { MenuButton, type MenuItem } from "./Menu";
@@ -20,6 +21,7 @@ export function Toolbar({
   settings,
   panelOpen,
   chatOpen,
+  features,
   updateReady,
   desktop,
   onAction,
@@ -30,6 +32,8 @@ export function Toolbar({
   settings: Settings;
   panelOpen: boolean;
   chatOpen: boolean;
+  /** The parts this paper uses: a button for a part that's off is left out. */
+  features: Record<Feature, boolean>;
   /** A new version is out: show the update button. */
   updateReady: string | null;
   desktop: boolean;
@@ -71,8 +75,14 @@ export function Toolbar({
     { label: "Command palette", icon: "command", shortcut: keysFor("palette", settings), onSelect: () => onAction("palette") },
     { label: "Focus mode", icon: "focus", shortcut: keysFor("focus", settings), onSelect: () => onAction("focus") },
     { kind: "separator" },
+    { label: "Read aloud", icon: "speak", onSelect: () => onAction("read-aloud"), testId: "more-read" },
+    { label: "Earlier versions", icon: "history", onSelect: () => onAction("versions"), testId: "more-versions" },
+    { label: "Paper format", icon: "format", onSelect: () => onAction("paper-format"), testId: "more-format" },
+    { label: "Bring in a plan", icon: "plan", onSelect: () => onAction("plan-import"), testId: "more-plan-import" },
     { label: "Paper setup", icon: "setup", shortcut: keysFor("setup", settings), onSelect: () => onAction("setup") },
+    { kind: "separator" },
     { label: "New paper", icon: "plus", onSelect: () => onAction("new") },
+    { label: "Open a file", icon: "open", shortcut: keysFor("open-file", settings), onSelect: () => onAction("open-file") },
     { label: "Back up all papers", icon: "download", onSelect: () => onAction("backup") },
     { kind: "separator" },
     { label: "Settings", icon: "settings", shortcut: keysFor("settings", settings), onSelect: () => onAction("settings"), testId: "more-settings" },
@@ -106,9 +116,10 @@ export function Toolbar({
         {btn("synonym", "synonym", { text: "Synonyms" })}
         {btn("next", "next", { text: "What next" })}
         {btn("opener", "opener", { text: "Openers" })}
+        {features.sources && btn("cite", "cite", { text: "Cite" })}
         <span className="tb-sep" />
-        {btn("plan", "plan", { text: "Plan" })}
-        {btn("sources", "sources", { text: "Sources" })}
+        {features.plan && btn("plan", "plan", { text: "Plan" })}
+        {features.sources && btn("sources", "sources", { text: "Sources" })}
         {btn("chat", "chat", { text: "Chat", on: chatOpen })}
       </div>
 

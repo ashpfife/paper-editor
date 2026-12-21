@@ -246,6 +246,9 @@ function buildMenu() {
       submenu: [
         item("New Paper", "new", "CmdOrCtrl+N", false),
         // The page handles Ctrl+Shift+H itself; this is the same thing from the menu.
+        item("Open…", "open-file", "CmdOrCtrl+O"),
+        item("Bring In a Plan…", "plan-import"),
+        item("Kind of Writing…", "mode"),
         item("All Papers (Home)", "home", "CmdOrCtrl+Shift+H"),
         { type: "separator" },
         {
@@ -265,6 +268,8 @@ function buildMenu() {
           click: () => mainWindow?.webContents.print({}),
         },
         { type: "separator" },
+        item("Save This Version", "save-version"),
+        item("Earlier Versions…", "versions"),
         item("Back Up All Papers…", "backup"),
         { type: "separator" },
         ...(isMac ? [{ role: "close" }] : [item("Settings…", "settings", "Ctrl+,"), { type: "separator" }, { role: "quit" }]),
@@ -286,12 +291,21 @@ function buildMenu() {
         { type: "separator" },
         item("Next Spelling or Grammar Issue", "check-next", "F7"),
         item("Check Spelling and Grammar", "check-toggle"),
+        {
+          label: "AI Proofreading",
+          submenu: [item("Off", "proof-off"), item("Suggest Fixes", "proof-suggest"), item("Fix Clear Mistakes as I Write", "proof-fix")],
+        },
+        item("Revise", "revise"),
+        item("Read Aloud", "read-aloud"),
         item("Spelling Language and Dictionary…", "check-settings"),
       ],
     },
     {
       label: "Insert",
       submenu: [
+        item("Citation…", "cite", "CmdOrCtrl+Alt+C"),
+        item("Works Cited or References", "works-cited"),
+        { type: "separator" },
         item("Link…", "link", "CmdOrCtrl+K"),
         item("Picture…", "image"),
         item("Table", "table-insert"),
@@ -303,6 +317,8 @@ function buildMenu() {
     {
       label: "Format",
       submenu: [
+        item("Paper Format (MLA, APA, Chicago)…", "paper-format"),
+        { type: "separator" },
         item("Bold", "bold", "CmdOrCtrl+B"),
         item("Italic", "italic", "CmdOrCtrl+I"),
         item("Underline", "underline", "CmdOrCtrl+U"),
@@ -369,6 +385,7 @@ function buildMenu() {
         item("Command Palette…", "palette", "CmdOrCtrl+/"),
         { type: "separator" },
         item("Side Panel", "panel"),
+        item("Outline", "outline"),
         item("Chat", "chat"),
         item("Toolbar", "toolbar"),
         item("Focus Mode", "focus", "CmdOrCtrl+Shift+F"),

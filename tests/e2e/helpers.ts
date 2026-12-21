@@ -75,6 +75,13 @@ export const readLogFromDb = (page: Page) =>
       }),
   );
 
+/** A picture of the page for looking at by hand: SHOTS=<folder> turns them on. */
+export async function shot(page: Page, name: string) {
+  if (!process.env.SHOTS) return;
+  await page.waitForTimeout(350);
+  await page.screenshot({ path: path.join(process.env.SHOTS, `${name}.png`) });
+}
+
 /** Presses Tab until the element with this test id has focus. */
 export async function tabTo(page: Page, testId: string) {
   for (let i = 0; i < 40; i++) {

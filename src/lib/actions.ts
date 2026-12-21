@@ -14,9 +14,24 @@ export type ActionId =
   | "check-next"
   | "check-toggle"
   | "check-settings"
+  | "proof-off"
+  | "proof-suggest"
+  | "proof-fix"
+  | "proof-fix-all"
   | "synonym-stronger"
   | "synonym-weaker"
   | "home"
+  | "open-file"
+  | "plan-import"
+  | "plan-titles"
+  | "mode"
+  | "paper-format"
+  | "works-cited"
+  | "versions"
+  | "save-version"
+  | "outline"
+  | "revise"
+  | "read-aloud"
   | "new"
   | "find"
   | "replace"
@@ -73,14 +88,25 @@ export const ACTIONS: ActionDef[] = [
   { id: "antonym", label: "Antonyms", group: "Writing help", icon: "synonym", keywords: "opposite" },
   { id: "next", label: "What next: three directions", group: "Writing help", icon: "next", keywords: "stuck idea direction" },
   { id: "opener", label: "Sentence openers", group: "Writing help", icon: "opener", keywords: "start sentence begin" },
+  { id: "cite", label: "Cite a source or quote", group: "Writing help", icon: "cite", keywords: "citation reference mla apa chicago parenthetical" },
+  { id: "revise", label: "Revise: check style and flow", group: "Writing help", icon: "revise", keywords: "edit wordy passive repeated long sentences readability clarity" },
+  { id: "read-aloud", label: "Read aloud from the cursor", group: "Writing help", icon: "speak", keywords: "listen speak voice hear proofread" },
   { id: "chat", label: "Chat about your paper", group: "Writing help", icon: "chat", keywords: "ask feedback ai claude" },
 
-  { id: "setup", label: "Paper setup: assignment, thesis, points", group: "Your paper", icon: "setup", keywords: "edit thesis outline rubric" },
-  { id: "plan", label: "Paragraph plan", group: "Your paper", icon: "plan", keywords: "outline structure" },
+  { id: "setup", label: "Paper setup: assignment, thesis, points", group: "Your paper", icon: "setup", keywords: "edit thesis outline rubric premise events" },
+  { id: "mode", label: "Kind of writing: essay, report, story, freeform", group: "Your paper", icon: "setup", keywords: "mode features turn on off fiction creative scientific narrative journal parts" },
+  { id: "plan-import", label: "Bring in a plan from another AI", group: "Your paper", icon: "open", keywords: "import upload chatgpt claude gemini prompt outline thesis" },
+  { id: "plan", label: "Paragraph plan", group: "Your paper", icon: "plan", keywords: "outline structure sections titles scenes" },
+  { id: "plan-titles", label: "Add the plan's section titles to the page", group: "Your paper", icon: "heading", keywords: "headings insert structure" },
   { id: "sources", label: "Sources", group: "Your paper", icon: "sources", keywords: "reading pdf articles citations" },
+  { id: "paper-format", label: "Paper format: MLA, APA or Chicago", group: "Your paper", icon: "format", keywords: "title page heading page numbers header name class style" },
+  { id: "outline", label: "Outline: jump around the paper", group: "Your paper", icon: "outline", keywords: "headings structure navigate" },
+  { id: "versions", label: "Earlier versions", group: "Your paper", icon: "history", keywords: "history restore go back compare changes undo" },
+  { id: "save-version", label: "Save this version", group: "Your paper", icon: "history", keywords: "snapshot history draft name" },
   { id: "panel", label: "Show or hide the side panel", group: "Your paper", icon: "panel", keywords: "requirements progress" },
   { id: "documents", label: "Switch paper", group: "Your paper", icon: "papers", keywords: "documents open" },
   { id: "home", label: "All papers (Home)", group: "Your paper", icon: "papers", keywords: "list delete manage" },
+  { id: "open-file", label: "Open a Word, Markdown or text file", group: "Your paper", icon: "open", keywords: "import docx upload" },
   { id: "new", label: "New paper", group: "Your paper", icon: "plus", keywords: "create start" },
   { id: "find", label: "Find", group: "Your paper", icon: "find", keywords: "search" },
   { id: "replace", label: "Find and replace", group: "Your paper", icon: "replace", keywords: "search" },
@@ -111,6 +137,7 @@ export const ACTIONS: ActionDef[] = [
   { id: "undo", label: "Undo", group: "Format", icon: "undo" },
   { id: "redo", label: "Redo", group: "Format", icon: "redo" },
 
+  { id: "works-cited", label: "Works Cited or References list", group: "Insert", icon: "works", keywords: "bibliography sources citations" },
   { id: "link", label: "Link", group: "Insert", icon: "link", keywords: "hyperlink url web address" },
   { id: "unlink", label: "Remove link", group: "Insert", icon: "unlink" },
   { id: "image", label: "Picture", group: "Insert", icon: "image", keywords: "image photo figure" },
@@ -128,6 +155,10 @@ export const ACTIONS: ActionDef[] = [
 
   { id: "check-next", label: "Next spelling or grammar issue", group: "Your paper", icon: "spell", keywords: "spell check proofread typo" },
   { id: "check-toggle", label: "Check spelling and grammar on or off", group: "Your paper", icon: "spell", keywords: "spell check proofread" },
+  { id: "proof-suggest", label: "AI proofreading: suggest fixes", group: "Writing help", icon: "spell", keywords: "grammar check claude automatic proactive" },
+  { id: "proof-fix", label: "AI proofreading: fix clear mistakes as I write", group: "Writing help", icon: "spell", keywords: "grammar autocorrect automatic proactive claude" },
+  { id: "proof-off", label: "AI proofreading: off", group: "Writing help", icon: "spell", keywords: "grammar stop disable" },
+  { id: "proof-fix-all", label: "Fix every clear mistake the AI found", group: "Writing help", icon: "check", keywords: "grammar proofreading accept all" },
   { id: "check-settings", label: "Spelling language and dictionary", group: "Your paper", icon: "spell", keywords: "british american words" },
 
   { id: "export-docx", label: "Download as Word (.docx)", group: "Get it out", icon: "file", keywords: "export microsoft word docx submit" },
@@ -168,6 +199,7 @@ export function keysFor(id: ActionId, s: Settings): string {
     case "setup":
     case "plan":
     case "sources":
+    case "cite":
     case "panel":
     case "documents":
     case "settings":
@@ -178,6 +210,8 @@ export function keysFor(id: ActionId, s: Settings): string {
       return `${t} ${s.keys.synonym} <`;
     case "home":
       return `${MOD}+Shift+H`;
+    case "open-file":
+      return `${MOD}+O`;
     case "find":
       return `${MOD}+F`;
     case "replace":

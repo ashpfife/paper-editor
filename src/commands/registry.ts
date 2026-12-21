@@ -30,6 +30,7 @@ export const COMMANDS: CommandDef[] = [
   { id: "panel", key: "p", label: "Show or hide the side panel", hint: "panel", needsTarget: false, takesModifiers: false, async: false },
   { id: "documents", key: "d", label: "Document list", hint: "docs", needsTarget: false, takesModifiers: false, async: false },
   { id: "sources", key: "r", label: "Sources: add and read your reading", hint: "sources", needsTarget: false, takesModifiers: false, async: false },
+  { id: "cite", key: "t", label: "Cite a source or a quote from it", hint: "cite", needsTarget: false, takesModifiers: false, async: false },
   { id: "plan", key: "l", label: "Paragraph plan: a plan and points for each paragraph", hint: "plan", needsTarget: false, takesModifiers: false, async: false },
   { id: "chat", key: "c", label: "Chat about your paper (left side)", hint: "chat", needsTarget: false, takesModifiers: false, async: false },
   { id: "setup", key: "e", label: "Edit setup", hint: "setup", needsTarget: false, takesModifiers: false, async: false },

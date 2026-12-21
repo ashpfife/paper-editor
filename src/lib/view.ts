@@ -2,6 +2,8 @@
 // the widths of the chat and side panel. Kept apart from the key settings, in
 // localStorage, and the same for every paper.
 
+import type { AiCheck } from "./proofreader";
+
 export type View = {
   /** Scales the whole page: text and page width together. 1 = 100%. */
   zoom: number;
@@ -27,6 +29,8 @@ export type View = {
   toolbar: boolean;
   /** Check spelling and grammar as you write. */
   check: boolean;
+  /** AI proofreading: off, suggesting, or fixing what's plainly wrong. */
+  aiCheck: AiCheck;
   /** Which English the checker expects. */
   dialect: Dialect;
 };
@@ -94,6 +98,7 @@ export const DEFAULT_VIEW: View = {
   sheet: true,
   toolbar: true,
   check: true,
+  aiCheck: "off",
   dialect: "us",
 };
 
@@ -118,6 +123,7 @@ export function normalizeView(v: unknown): View {
     sheet: typeof o.sheet === "boolean" ? o.sheet : d.sheet,
     toolbar: typeof o.toolbar === "boolean" ? o.toolbar : d.toolbar,
     check: typeof o.check === "boolean" ? o.check : d.check,
+    aiCheck: o.aiCheck === "suggest" || o.aiCheck === "fix" ? o.aiCheck : "off",
     dialect: DIALECTS.some((x) => x.id === o.dialect) ? (o.dialect as Dialect) : d.dialect,
   };
 }

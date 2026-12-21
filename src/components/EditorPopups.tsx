@@ -301,14 +301,14 @@ export function CheckCard({
           <div className="check-fixes">
             {fixes.map((f, i) => (
               <button key={i} ref={i === 0 ? first : undefined} type="button" className="check-fix" onClick={() => onFix(f)} data-testid="check-fix">
-                {fixLabel(f, issue.problem)}
+                {issue.type === "fixed" ? `Put back “${f.text}”` : fixLabel(f, issue.problem)}
               </button>
             ))}
           </div>
         )}
         <div className="check-actions">
           <button type="button" ref={fixes.length ? undefined : first} className="link-btn" onClick={onIgnore} data-testid="check-ignore">
-            Ignore
+            {issue.type === "fixed" ? "Keep the fix" : "Ignore"}
           </button>
           {issue.type === "spelling" && (
             <button type="button" className="link-btn" onClick={onAddWord} data-testid="check-add">

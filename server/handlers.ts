@@ -10,6 +10,10 @@ import {
   type NextResponse,
   type OpenerRequest,
   type OpenerResponse,
+  type ProofreadRequest,
+  type ProofreadResponse,
+  type WordsRequest,
+  type WordsResponse,
   type SetupRequest,
   type SetupResponse,
   type SourceRequest,
@@ -34,11 +38,13 @@ import {
   processPool,
 } from "../shared/sources";
 import { SOURCE_IMAGE_TYPES, type SourceMedia } from "../shared/api";
+import { modeNote } from "../shared/modes";
+import { placeIssues, realWords, type RawProof } from "../shared/proofread";
 import { callJson, LlmError } from "./llm";
 import type { AiTask } from "../shared/api";
 import * as P from "./prompts";
 import * as M from "./mock";
-import { CoverageOut, NextOut, OpenerOut, PoolOut, RankOut, SetupOut, SourceOut, SynonymOut } from "./schemas";
+import { ProofreadOut, WordsOut, CoverageOut, NextOut, OpenerOut, PoolOut, RankOut, SetupOut, SourceOut, SynonymOut } from "./schemas";
 
 export type Mode = "live" | "mock";
 
@@ -122,7 +128,7 @@ export async function rephrase(req: RephraseRequest, mode: Mode, signal: AbortSi
   if (mode === "mock") return process(M.mockRephrase(req)) ?? { options: [] };
   return withRetry({
     schema: SynonymOut,
-    system: P.REPHRASE_SYSTEM,
+    system: P.REPHRASE_SYSTEM + modeNote(req.mode),
     user: P.rephraseUser(req),
     giveUpMs: GIVE_UP_MS.rephrase,
     maxTokens: 400,
@@ -144,7 +150,7 @@ export async function opener(req: OpenerRequest, mode: Mode, signal: AbortSignal
   if (mode === "mock") return process(M.mockOpener(req)) ?? { openers: [] };
   return withRetry({
     schema: OpenerOut,
-    system: P.OPENER_SYSTEM,
+    system: P.OPENER_SYSTEM + modeNote(req.mode),
     user: P.openerUser(req),
     giveUpMs: GIVE_UP_MS.opener,
     maxTokens: 250,
@@ -167,7 +173,7 @@ export async function next(req: NextRequest, mode: Mode, signal: AbortSignal): P
   if (mode === "mock") return process(M.mockNext(req)) ?? { directions: [] };
   return withRetry({
     schema: NextOut,
-    system: P.NEXT_SYSTEM,
+    system: P.NEXT_SYSTEM + modeNote(req.mode),
     user: P.nextUser(req),
     giveUpMs: GIVE_UP_MS.next,
     maxTokens: 350,
@@ -190,11 +196,47 @@ export async function coverage(req: CoverageRequest, mode: Mode, signal: AbortSi
   if (mode === "mock") return process(M.mockCoverage(req));
   return withRetry({
     schema: CoverageOut,
-    system: P.COVERAGE_SYSTEM,
+    system: P.COVERAGE_SYSTEM + modeNote(req.mode),
     user: P.coverageUser(req),
     giveUpMs: GIVE_UP_MS.coverage,
     maxTokens: 800,
     task: "coverage",
+    signal,
+    process,
+  });
+}
+
+/** Mistakes in a few paragraphs. Each must be found word for word in the text, or it's dropped. */
+export async function proofread(req: ProofreadRequest, mode: Mode, signal: AbortSignal): Promise<ProofreadResponse> {
+  const paragraphs = (req.paragraphs ?? []).slice(0, 12).map((p) => String(p).slice(0, 6000));
+  if (!paragraphs.some((p) => p.trim())) return { issues: [] };
+  const process = (raw: { issues: RawProof[] }) => ({ issues: placeIssues(paragraphs, raw.issues) });
+  if (mode === "mock") return process(M.mockProofread(paragraphs));
+  return withRetry({
+    schema: ProofreadOut,
+    system: P.PROOFREAD_SYSTEM + modeNote(req.mode),
+    user: P.proofreadUser({ ...req, paragraphs }),
+    giveUpMs: GIVE_UP_MS.proofread,
+    maxTokens: 2500,
+    task: "proofread",
+    signal,
+    process,
+  });
+}
+
+/** Which of the words the spelling check doesn't know are real. Only words that were asked about can come back. */
+export async function words(req: WordsRequest, mode: Mode, signal: AbortSignal): Promise<WordsResponse> {
+  const list = (req.words ?? []).slice(0, 40).map((w) => ({ word: String(w.word).slice(0, 60), near: String(w.near).slice(0, 200) }));
+  if (!list.length) return { real: [] };
+  const process = (raw: WordsResponse) => ({ real: realWords(list.map((w) => w.word), raw.real) });
+  if (mode === "mock") return process(M.mockWords(list.map((w) => w.word)));
+  return withRetry({
+    schema: WordsOut,
+    system: P.WORDS_SYSTEM + modeNote(req.mode),
+    user: P.wordsUser({ ...req, words: list }),
+    giveUpMs: GIVE_UP_MS.words,
+    maxTokens: 800,
+    task: "proofread",
     signal,
     process,
   });

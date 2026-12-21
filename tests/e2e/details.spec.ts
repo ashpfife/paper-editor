@@ -101,7 +101,7 @@ test("a slow answer is dropped at 2 s and logged as a timeout", async ({ page })
 test("setup edits re-run requirements; output copies and downloads", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await freshDoc(page);
-  await expect(page.locator(".panel")).toContainText("No assignment given");
+  await expect(page.locator(".panel")).toContainText("Add your assignment or thesis");
 
   // T e: add an assignment; the requirements fill in.
   await cmd(page, "e");

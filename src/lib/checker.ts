@@ -5,13 +5,16 @@
 import type { CheckRequest, CheckResponse, Dialect, RawIssue } from "./checkTypes";
 
 const DICT_KEY = "inkling.dictionary";
+/** Which of the dictionary's words the AI put there, and which the writer took out (never put back for them). */
+const AI_KEY = "inkling.dictionary-ai";
+const OUT_KEY = "inkling.dictionary-out";
 const CACHE_MAX = 2000;
 
 export type CheckStatus = "off" | "loading" | "ready" | "failed";
 
-export function loadDictionary(): string[] {
+export function loadDictionary(key = DICT_KEY): string[] {
   try {
-    const v = JSON.parse(localStorage.getItem(DICT_KEY) ?? "[]");
+    const v = JSON.parse(localStorage.getItem(key) ?? "[]");
     return Array.isArray(v) ? v.filter((w): w is string => typeof w === "string") : [];
   } catch {
     return [];
@@ -31,6 +34,8 @@ class Checker {
   status: CheckStatus = "off";
   dialect: Dialect = "us";
   words: string[] = loadDictionary();
+  aiWords = new Set(loadDictionary(AI_KEY));
+  private out = new Set(loadDictionary(OUT_KEY));
 
   subscribe(fn: () => void) {
     this.listeners.add(fn);
@@ -126,11 +131,41 @@ class Checker {
     this.emit();
   }
 
+  private saveMarks() {
+    localStorage.setItem(AI_KEY, JSON.stringify([...this.aiWords]));
+    localStorage.setItem(OUT_KEY, JSON.stringify([...this.out].slice(-2000)));
+  }
+
+  /** In your dictionary, as it stands or without a sentence's first capital. */
+  has(word: string) {
+    return this.words.includes(word) || this.words.includes(word.toLowerCase());
+  }
+
   addWord(word: string) {
+    this.aiWords.delete(word);
+    this.out.delete(word.toLowerCase());
+    this.saveMarks();
     return this.setWords([...this.words, word]);
   }
-  removeWord(word: string) {
-    return this.setWords(this.words.filter((w) => w !== word));
+  /** Words the AI vouches for. Returns the ones that were new. */
+  addFound(words: string[]): string[] {
+    const add = words.filter((w) => !this.has(w) && !this.wasRemoved(w));
+    if (!add.length) return [];
+    add.forEach((w) => this.aiWords.add(w));
+    this.saveMarks();
+    void this.setWords([...this.words, ...add]);
+    return add;
+  }
+  wasRemoved(word: string) {
+    return this.out.has(word.toLowerCase());
+  }
+  removeWords(words: string[]) {
+    words.forEach((w) => {
+      this.aiWords.delete(w);
+      this.out.add(w.toLowerCase());
+    });
+    this.saveMarks();
+    return this.setWords(this.words.filter((w) => !words.includes(w)));
   }
 }
 

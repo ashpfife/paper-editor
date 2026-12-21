@@ -12,6 +12,10 @@ import {
   type NextResponse,
   type OpenerRequest,
   type OpenerResponse,
+  type ProofreadRequest,
+  type ProofreadResponse,
+  type WordsRequest,
+  type WordsResponse,
   type SetupRequest,
   type SetupResponse,
   type SourceRequest,
@@ -84,6 +88,9 @@ export async function rephrase(req: RephraseRequest, signal?: AbortSignal): Prom
 export const opener = (req: OpenerRequest, signal?: AbortSignal) => post<OpenerResponse>("opener", req, signal);
 export const next = (req: NextRequest, signal?: AbortSignal) => post<NextResponse>("next", req, signal);
 export const coverage = (req: CoverageRequest, signal?: AbortSignal) => post<CoverageResponse>("coverage", req, signal);
+/** Mistakes in finished paragraphs, when the writer has turned AI proofreading on. */
+export const words = (req: WordsRequest, signal?: AbortSignal) => post<WordsResponse>("words", req, signal);
+export const proofread = (req: ProofreadRequest, signal?: AbortSignal) => post<ProofreadResponse>("proofread", req, signal);
 export const setup = (req: SetupRequest, signal?: AbortSignal) => post<SetupResponse>("setup", req, signal);
 export const source = (req: SourceRequest, signal?: AbortSignal) => post<SourceResponse>("source", req, signal);
 /** Reading, stage one: the whole source, once. */

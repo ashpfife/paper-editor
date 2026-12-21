@@ -22,6 +22,25 @@ export const NextOut = z.object({
     .describe("Exactly 3 directions."),
 });
 
+export const ProofreadOut = z.object({
+  issues: z
+    .array(
+      z.object({
+        p: z.number().int().describe("The paragraph's number."),
+        wrong: z.string().describe("The exact words to replace, copied from the paragraph."),
+        before: z.string().describe('The few words just before them, copied exactly, or "".'),
+        fix: z.string(),
+        why: z.string().describe("At most 10 plain words."),
+        sure: z.boolean(),
+      }),
+    )
+    .describe("Mistakes only, in order. Empty when there are none."),
+});
+
+export const WordsOut = z.object({
+  real: z.array(z.string()).describe("The words that are spelled right. Leave out any you doubt."),
+});
+
 export const CoverageOut = z.object({
   requirements: z.array(
     z.object({
@@ -62,6 +81,23 @@ export const PoolOut = z.object({
   author: z.string().nullable().describe('Surname(s) as for an in-text citation: "Chen", "Chen and Ruiz", "Chen et al.". Null if not stated.'),
   year: z.string().nullable().describe("Publication year if stated, else null."),
   summary: z.string().describe("What the source argues or reports: one or two sentences, at most 40 words."),
+  // Empty strings rather than nulls: structured outputs limit how many fields can be nullable.
+  details: z
+    .object({
+      kind: z.enum(["article", "book", "chapter", "web", "report"]),
+      authors: z.array(z.object({ family: z.string(), given: z.string().describe('Given names as printed, or "".') })).describe("Every author, in order; an organisation goes in family."),
+      container: z.string().describe('The journal, newspaper, website, or the book a chapter is in; "" if not printed.'),
+      editors: z.array(z.object({ family: z.string(), given: z.string() })),
+      publisher: z.string(),
+      month: z.string().describe('1 to 12, or "".'),
+      day: z.string(),
+      volume: z.string(),
+      issue: z.string(),
+      pages: z.string().describe('The pages the whole article or chapter runs over, as "45-67", or "".'),
+      doi: z.string(),
+      url: z.string(),
+    })
+    .describe('Bibliographic details printed in the source. Use "" for anything it does not state.'),
   passages: z
     .array(
       z.object({

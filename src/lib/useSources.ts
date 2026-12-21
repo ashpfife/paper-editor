@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Doc, Source } from "../types";
 import type { SourceDigest } from "../../shared/api";
+import type { CiteDetails } from "../../shared/cite";
 import * as api from "./api";
 import * as store from "./storage";
 import { extractText, fromPaste, ExtractError, type Extracted } from "./extract";
@@ -27,6 +28,10 @@ export type SourcesApi = {
   addText(name: string, text: string): Promise<string | null>;
   remove(id: string): Promise<void>;
   retry(id: string): void;
+  /** Corrected details, for citations. */
+  setDetails(id: string, d: CiteDetails): Promise<void>;
+  /** A source with details only: nothing to read. Resolves to its id. */
+  addManual(d: CiteDetails): Promise<string | null>;
 };
 
 /**
@@ -143,7 +148,8 @@ export function useSources(doc: Doc | null, paused: boolean): SourcesApi {
       loadedRef.current = docId;
       setLoadedFor(docId);
       const k = docRef.current ? digestKeyOf(docRef.current.setup) : "";
-      const stale = (s: Source) => s.status === "queued" || s.status === "reading" || (s.status === "ready" && s.digestKey !== k);
+      const stale = (s: Source) =>
+        s.kind !== "manual" && (s.status === "queued" || s.status === "reading" || (s.status === "ready" && s.digestKey !== k));
       enqueue(all.filter(stale).map((s) => s.id));
     });
     return () => {
@@ -155,7 +161,7 @@ export function useSources(doc: Doc | null, paused: boolean): SourcesApi {
   const key = doc ? digestKeyOf(doc.setup) : "";
   useEffect(() => {
     if (!key) return;
-    enqueue(listRef.current.filter((s) => s.status === "ready" && s.digestKey !== key).map((s) => s.id));
+    enqueue(listRef.current.filter((s) => s.kind !== "manual" && s.status === "ready" && s.digestKey !== key).map((s) => s.id));
   }, [key, enqueue]);
 
   useEffect(() => {
@@ -342,9 +348,28 @@ export function useSources(doc: Doc | null, paused: boolean): SourcesApi {
     [enqueue, sync, update],
   );
 
+  const setDetails = useCallback(
+    async (id: string, details: CiteDetails) => {
+      // From storage: a reading may have saved it since.
+      const s = await store.getSource(id);
+      if (s) await update({ ...s, details });
+    },
+    [update],
+  );
+  const addManual = useCallback(
+    async (details: CiteDetails) => {
+      const d = docRef.current;
+      if (!d) return null;
+      const id = crypto.randomUUID();
+      await update({ id, docId: d.id, name: details.title, kind: "manual", text: "", truncated: false, addedAt: Date.now(), status: "ready", details });
+      return id;
+    },
+    [update],
+  );
+
   const getList = useCallback(() => listRef.current, []);
 
-  return { list, opening, folderError, getList, addFiles, addText, remove, retry, syncFolder: sync };
+  return { list, opening, folderError, getList, addFiles, addText, remove, retry, setDetails, addManual, syncFolder: sync };
 }
 
 /** How often the sources folder is checked. */

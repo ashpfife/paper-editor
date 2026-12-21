@@ -1,3 +1,4 @@
+import { AI_CHECKS, type AiCheck } from "../lib/proofreader";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { COMMANDS, defaultSettings, validateSettings } from "../commands/registry";
 import type { CommandId, Settings } from "../types";
@@ -242,6 +243,27 @@ export function SettingsOverlay({
             </div>
           </div>
           <Dictionary />
+          <div className="settings-pair">
+            <div>
+              <label htmlFor="ai-proof">AI proofreading</label>
+              <select id="ai-proof" value={view.aiCheck} onChange={(e) => onView((v) => ({ ...v, aiCheck: e.target.value as AiCheck }))} data-testid="ai-proof">
+                {AI_CHECKS.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <p className="muted">
+            Claude reads each paragraph once you finish it, and marks in orange what the check above can't see: a wrong word, a slip in
+            tense, a sentence that broke. When this is on, your paragraphs are sent to Claude with your key. It never touches quotations or
+            your style, and anything it fixes is marked, with your words one click away.
+          </p>
+          <p className="muted">
+            It also looks up words the spelling check doesn't know, and adds the real ones, such as names and terms, to your
+            dictionary. A word you take out stays out.
+          </p>
         </Section>
 
         <div data-section="ai">
@@ -417,6 +439,7 @@ export function SettingsOverlay({
 /** The words you've added, each with a way to take it back out. */
 function Dictionary() {
   const [words, setWords] = useState(checker.words);
+  const found = words.filter((w) => checker.aiWords.has(w));
   const [adding, setAdding] = useState("");
   useLayoutEffect(() => checker.subscribe(() => setWords(checker.words)), []);
   return (
@@ -439,9 +462,9 @@ function Dictionary() {
       {words.length ? (
         <ul className="dict-words">
           {words.map((w) => (
-            <li key={w} data-testid="dict-word">
-              <span>{w}</span>
-              <button type="button" className="icon-btn" aria-label={`Remove ${w}`} title="Remove" onClick={() => void checker.removeWord(w)}>
+            <li key={w} className={checker.aiWords.has(w) ? "found" : undefined} data-testid="dict-word">
+              <span title={checker.aiWords.has(w) ? "Added by AI proofreading" : undefined}>{w}</span>
+              <button type="button" className="icon-btn" aria-label={`Remove ${w}`} title="Remove" onClick={() => void checker.removeWords([w])}>
                 <Icon name="x" size={14} />
               </button>
             </li>
@@ -449,6 +472,14 @@ function Dictionary() {
         </ul>
       ) : (
         <p className="muted">No words yet. “Add to dictionary” on an underlined word puts it here.</p>
+      )}
+      {found.length > 0 && (
+        <p className="muted dict-found">
+          <span className="dict-dot" aria-hidden="true" /> Added by AI proofreading.{" "}
+          <button type="button" className="link-btn" onClick={() => void checker.removeWords(found)} data-testid="dict-remove-found">
+            Take {found.length === 1 ? "it" : "them"} out
+          </button>
+        </p>
       )}
     </div>
   );

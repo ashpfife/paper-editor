@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { flushSync } from "react-dom";
-import { EditorContent, useEditor, type Editor } from "@tiptap/react";
+import { EditorContent, generateJSON, useEditor, type Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { Placeholder } from "@tiptap/extensions";
 import { TextSelection } from "@tiptap/pm/state";
-import type { CommandId, Doc, LogEvent, Settings } from "./types";
+import type { CommandId, Doc, LogEvent, PaperFormat, Settings, Version } from "./types";
 import { CommandController } from "./editor/controller";
 import { commandExtension } from "./editor/commandExtension";
 import { indentExtension, indentsForPaste } from "./editor/indent";
@@ -26,7 +26,8 @@ import { HomeScreen } from "./components/HomeScreen";
 import { SettingsOverlay } from "./components/SettingsOverlay";
 import { ChatPanel } from "./components/ChatPanel";
 import { PlanScreen } from "./components/PlanScreen";
-import { paragraphNumberAt, planFor, toParagraphPlan } from "./editor/paragraphs";
+import { fromGroups, insertTitles, isBlank, missingTitles, placeAt, planFor, planFromDraft, toGroups, toParagraphPlan, type Place } from "./editor/paragraphs";
+import { featuresOf, isMode, modeOf, type WritingMode } from "../shared/modes";
 import { useChat } from "./lib/useChat";
 import type { ChatRequest } from "../shared/api";
 import { findExtension } from "./editor/find";
@@ -39,26 +40,71 @@ import { Icon } from "./components/Icon";
 import { FormatBar } from "./components/FormatBar";
 import { CheckCard, LinkBubble, LinkEditor, linkEditFor, type LinkEdit } from "./components/EditorPopups";
 import { chainNow, formattingExtensions, formattingForPaste, insertImages, runFormat, starterKitOptions, type FormatCommand } from "./editor/formatting";
-import { applyFix, checkExtension, ignoreIssue, nextIssue, recheck, setCheckEnabled, type Issue } from "./editor/check";
+import { applyFix, checkExtension, fixClear, ignoreIssue, keepFix, nextIssue, putBack, recheck, setCheckEnabled, type Issue } from "./editor/check";
+import { namesIn } from "./editor/known";
+import { proofreader } from "./lib/proofreader";
 import { checker, type CheckStatus } from "./lib/checker";
 import { updateNow } from "./components/UpdatesSection";
 import type { SettingsSection } from "./components/SettingsOverlay";
-import { toast } from "./lib/toast";
+import { settleToasts, toast } from "./lib/toast";
+import { blankFront, frontOf, nameIn, pageCss, titleIn } from "../shared/front";
+import { plain, worksList, styleOf, type CiteStyle } from "../shared/cite";
+import {
+  citationExtensions,
+  citationsForPaste,
+  citedIds,
+  goToWorksCited,
+  insertCitation,
+  refreshCitations,
+  updateCitation,
+  type CitationAttrs,
+  type CiteContext,
+} from "./editor/citations";
+import { spotlightExtension } from "./editor/spotlight";
+import { detailsOf, worksOf } from "./lib/works";
+import { contentText } from "./lib/docText";
+import { bigCut, EVERY_MS } from "./lib/versions";
+import { OpenError, PAPER_ACCEPT, paperHtml } from "./lib/openPaper";
+import { readAloud, stopReading } from "./lib/readAloud";
+import { isPlanFile } from "../shared/planFile";
+import { normalizePlan } from "./editor/paragraphs";
+import { PlanImport, type PlanParts } from "./components/PlanImport";
+import { CitePicker, type CitePick } from "./components/CitePicker";
+import { CitationCard } from "./components/CitationCard";
+import { FormatOverlay } from "./components/FormatOverlay";
+import { PaperFront } from "./components/PaperFront";
+import { VersionsOverlay } from "./components/VersionsOverlay";
+import { ReadAloudBar } from "./components/ReadAloudBar";
+import type { PanelTab } from "./components/SidePanel";
+import type { SourcesStart } from "./components/SourcesOverlay";
 import { downloadBlob, minutesLabel, textStats, toDocx, toPlainText } from "./lib/exporters";
 import { IS_DESKTOP, desktop, useUpdate, type MenuAction } from "./lib/desktop";
 import { IS_MAC, type ActionId } from "./lib/actions";
 
 type Overlay =
   | null
-  | { kind: "setup"; isNew: boolean }
+  | { kind: "setup"; isNew: boolean; parts?: boolean }
   | { kind: "documents" }
-  | { kind: "sources" }
+  /** `start`: straight to typing one in or one source's details. `cite`: back to the picker after. */
+  | { kind: "sources"; start?: SourcesStart; cite?: boolean }
+  /** `addTo`: where the citation is that gets another source. */
+  | { kind: "cite"; addTo?: number }
+  | { kind: "format" }
+  | { kind: "versions" }
   | { kind: "settings"; focusAi?: boolean; section?: SettingsSection }
   | { kind: "plan" }
+  /** `text`: a plan file that was opened, ready to look over. */
+  | { kind: "plan-import"; text?: string }
   | { kind: "palette" }
   | { kind: "help" };
 
 const TIP_KEY = "paper-editor.tipDismissed";
+
+const STYLE_KEY = "inkling.citeStyle";
+/** A new paper cites the way the last one did. */
+const lastStyle = (): CiteStyle => styleOf(localStorage.getItem(STYLE_KEY) as CiteStyle)?.id ?? "mla";
+const TAB_KEY = "inkling.panelTab";
+const SPEECH_LANG = { us: "en-US", uk: "en-GB", ca: "en-CA", au: "en-AU", in: "en-IN" } as const;
 
 const AUTOSAVE_MS = 1000;
 const POPPED_KEY = "paper-editor.popped";
@@ -74,8 +120,7 @@ function loadPopped(): Record<PopName, boolean> {
 const COVERAGE_DEBOUNCE_MS = 1500;
 
 function titleOf(editor: Editor): string {
-  const first = editor.state.doc.firstChild?.textContent.trim() ?? "";
-  return first ? first.slice(0, 80) : "Untitled";
+  return nameIn(editor.getJSON());
 }
 
 function nextPointIndex(doc: Doc): number | null {
@@ -89,10 +134,18 @@ function nextPointIndex(doc: Doc): number | null {
 function nextUpOf(doc: Doc): string {
   if (doc.activeDirection) return doc.activeDirection;
   const p = nextPointIndex(doc);
-  if (p != null) return `Point ${p + 1}: ${doc.setup.points[p]}`;
+  if (p != null) return `${modeOf(doc.mode).points.one} ${p + 1}: ${doc.setup.points[p]}`;
   const req = doc.setup.requirements.find((r) => (doc.coverage.requirements[r.id] ?? "not_started") !== "covered");
   return req ? req.text : "";
 }
+
+const MODE_KEY = "inkling.mode";
+/** A new paper, of the kind the writer last picked. */
+function newPaper(): Doc {
+  const last = localStorage.getItem(MODE_KEY);
+  return { ...store.newDoc(), ...(isMode(last) && last !== "essay" ? { mode: last satisfies WritingMode } : {}) };
+}
+const titlesOf = (plan: NonNullable<Doc["plan"]>) => plan.map((e) => `${e.type}:${e.section?.title ?? ""}`).join("|");
 
 /** The doc list with `d` replaced or added, newest first (the order storage.listDocs uses). */
 function upsertDoc(all: Doc[], d: Doc): Doc[] {
@@ -115,15 +168,19 @@ export default function App() {
   /** The desktop app starts on the home screen (a list of papers) when there are any. */
   const [home, setHome] = useState(false);
   const [overlay, setOverlay] = useState<Overlay>(null);
+  useEffect(() => {
+    if (overlay || home) settleToasts();
+  }, [overlay, home]);
   const [docs, setDocs] = useState<Doc[]>([]);
   const [words, setWords] = useState(0);
-  /** The paragraph the cursor is in (1-based), for the plan. */
-  const [paragraph, setParagraph] = useState<number | null>(null);
-  const paragraphRef = useRef<number | null>(null);
+  /** The paragraph the cursor is in, and the one planned for there. */
+  const [place, setPlace] = useState<Place>({ paragraph: null, planned: null });
+  const placeRef = useRef(place);
   const trackParagraph = useCallback((ed: Editor) => {
-    const n = paragraphNumberAt(ed.state.doc, ed.state.selection.head);
-    paragraphRef.current = n;
-    setParagraph(n);
+    const p = placeAt(ed.state.doc, ed.state.selection.head, docRef.current?.plan);
+    if (p.paragraph === placeRef.current.paragraph && p.planned === placeRef.current.planned) return;
+    placeRef.current = p;
+    setPlace(p);
   }, []);
   const [aiMode, setAiMode] = useState<"live" | "mock" | "offline" | null>(null);
   const [saved, setSaved] = useState(true);
@@ -135,6 +192,14 @@ export default function App() {
   const focusModeRef = useRef(false);
   focusModeRef.current = focusMode;
   const [statsOpen, setStatsOpen] = useState(false);
+  const [panelTab, setPanelTabState] = useState<PanelTab>(() => {
+    const t = localStorage.getItem(TAB_KEY);
+    return t === "outline" || t === "revise" ? t : "guide";
+  });
+  const setPanelTab = useCallback((t: PanelTab) => {
+    localStorage.setItem(TAB_KEY, t);
+    setPanelTabState(t);
+  }, []);
   /** Words highlighted, for "12 of 840 words". */
   const [selWords, setSelWords] = useState(0);
   const [tipShown, setTipShown] = useState(() => !localStorage.getItem(TIP_KEY));
@@ -147,6 +212,7 @@ export default function App() {
   /** The link editor (Ctrl+K), when open. */
   const [linkEdit, setLinkEdit] = useState<LinkEdit | null>(null);
   const imageInput = useRef<HTMLInputElement>(null);
+  const paperInput = useRef<HTMLInputElement>(null);
   /** The browser's own spell check, when Inkling's isn't on (or can't run). */
   const nativeSpell = useRef(true);
   nativeSpell.current = !view.check || checkStatus === "failed";
@@ -266,13 +332,15 @@ export default function App() {
         requirements: d.setup.requirements.map((r) => r.text),
       },
       plan: (d.plan ?? []).map(toParagraphPlan),
-      cursorParagraph: paragraphRef.current ?? undefined,
+      mode: d.mode,
+      cursorParagraph: placeRef.current.paragraph ?? undefined,
+      cursorPlanned: placeRef.current.planned ?? undefined,
       draft: ed && !ed.isDestroyed ? ed.getText({ blockSeparator: "\n\n" }) : "",
       sources: sourcesRef.current.getList().map((s, i) => ({
         label: `S${i + 1}`,
         name: s.name,
         cite: s.digest ? citeOf(s.digest) : s.name,
-        text: s.text,
+        text: s.kind === "manual" ? `Only its details are known, not its text: ${plain(worksList([{ id: s.id, details: detailsOf(s) }], "apa")[0].runs)}` : s.text,
         media: s.media,
         digest: s.digest,
       })),
@@ -301,6 +369,38 @@ export default function App() {
     setDocState(next);
   }, []);
 
+  // ---- earlier versions, kept as you write ----
+  /** What was last saved, to know whether anything changed. */
+  const savedState = useRef<{ docId: string; node: unknown }>({ docId: "", node: null });
+  const versionAt = useRef(new Map<string, number>());
+  const versionWork = useRef<Promise<unknown>>(Promise.resolve());
+  const skipCut = useRef(false);
+  /** Called when a save changes the paper; `d` still holds what was saved before. */
+  const keepVersion = useCallback((d: Doc, next: unknown) => {
+    const now = Date.now();
+    const docId = d.id;
+    const prev = d.content;
+    const prevAt = d.updatedAt;
+    const before = wordCount(contentText(prev));
+    const after = wordCount(contentText(next));
+    const cut = bigCut(before, after) && !skipCut.current;
+    skipCut.current = false;
+    const last = versionAt.current.get(docId);
+    const first = last === undefined;
+    if (!first && !cut && (now - last < EVERY_MS || !after)) return;
+    versionAt.current.set(docId, now);
+    versionWork.current = versionWork.current
+      .then(async () => {
+        // The first change since the paper was opened, and any big cut, keep it as it was.
+        const content = first || cut ? prev : next;
+        const words = first || cut ? before : after;
+        const newest = (await store.listVersions(docId))[0];
+        if (!words || (newest && JSON.stringify(newest.content) === JSON.stringify(content))) return;
+        await store.addVersion({ docId, at: first || cut ? prevAt : now, reason: cut ? "before" : "auto", words, content });
+      })
+      .catch(() => {}); // storage full: the paper itself still saves
+  }, []);
+
   const saveNow = useCallback(async () => {
     clearTimeout(saveTimer.current);
     const d = docRef.current;
@@ -308,7 +408,10 @@ export default function App() {
     if (!d) return;
     if (ed && !ed.isDestroyed) {
       const { anchor, head } = ed.state.selection;
-      d.content = ed.getJSON();
+      const next = ed.getJSON();
+      if (savedState.current.docId !== d.id || savedState.current.node !== ed.state.doc) keepVersion(d, next);
+      savedState.current = { docId: d.id, node: ed.state.doc };
+      d.content = next;
       d.cursor = { anchor, head };
       d.title = titleOf(ed);
     }
@@ -344,6 +447,7 @@ export default function App() {
     coverageCtrl.current = ctrl;
     const r = await api.coverage(
       {
+        mode: d.mode,
         requirements: d.setup.requirements,
         skeleton: { thesis: d.setup.thesis, points: d.setup.points },
         sources: sourceDigests().map((s, i) => ({ label: `S${i + 1}`, cite: citeOf(s), title: s.title })),
@@ -365,6 +469,31 @@ export default function App() {
     scheduleSave();
   }, [patchDoc, scheduleSave, sourceDigests]);
 
+  // ---- citations: drawn from the sources and the paper's style ----
+  const citeStyle: CiteStyle = doc?.format?.style ?? lastStyle();
+  const citeCtx = useRef<CiteContext>({ style: citeStyle, works: [] });
+  const works = useMemo(() => worksOf(sources.list), [sources.list]);
+  citeCtx.current = { style: citeStyle, works };
+  const setCiteStyle = useCallback(
+    (style: CiteStyle) => {
+      localStorage.setItem(STYLE_KEY, style);
+      patchDoc((d) => ({ ...d, format: { ...(d.format ?? blankFront(style)), style } }));
+      scheduleSave();
+    },
+    [patchDoc, scheduleSave],
+  );
+
+  const names = useMemo(
+    () => namesIn(doc?.setup.assignment ?? "", doc?.setup.thesis ?? "", ...(doc?.setup.points ?? []), ...sources.list.flatMap((s) => [s.name, s.text, s.digest ? citeOf(s.digest) : "", JSON.stringify(detailsOf(s) ?? "")])),
+    [doc?.setup, sources.list],
+  );
+  const namesRef = useRef(names);
+  namesRef.current = names;
+  const aiModeRef = useRef(aiMode);
+  aiModeRef.current = aiMode;
+  const [proofStatus, setProofStatus] = useState(proofreader.status);
+  useEffect(() => proofreader.subscribe(() => setProofStatus(proofreader.status)), []);
+
   // ---- command controller (one for the app's lifetime) ----
   const controller = useMemo(
     () =>
@@ -375,6 +504,7 @@ export default function App() {
           const p = nextPointIndex(d);
           return {
             docId: d.id,
+            mode: d.mode,
             setup: d.setup,
             coverage: d.coverage,
             activeDirection: d.activeDirection,
@@ -382,7 +512,7 @@ export default function App() {
             sources: sourceDigests(),
             // The outline point being written, else the next one.
             focusPoint: d.coverage.currentPoint ?? p,
-            paragraphPlan: planFor(d.plan, paragraphRef.current),
+            paragraphPlan: planFor(d.plan, placeRef.current.planned),
           };
         },
         onUtility: (cmd: CommandId) => utilityRef.current(cmd),
@@ -411,18 +541,44 @@ export default function App() {
         StarterKit.configure(starterKitOptions),
         ...formattingExtensions(),
         checkExtension({
-          enabled: () => viewRef.current.check,
+          enabled: () => viewRef.current.check || viewRef.current.aiCheck !== "off",
+          local: () => viewRef.current.check,
+          names: () => namesRef.current,
+          ai: {
+            level: () => viewRef.current.aiCheck,
+            scope: () => ({ ai: aiModeRef.current ?? "offline", dialect: viewRef.current.dialect, mode: docRef.current?.mode }),
+            busy: () => !controller.idle || !!overlayRef.current || !!checkCardRef.current,
+            onWords: (words) =>
+              toast(
+                words.length <= 3
+                  ? `Added ${words.map((w) => `“${w}”`).join(", ")} to your dictionary.`
+                  : `Added ${words.length} words to your dictionary.`,
+                { action: { label: "Take out", run: () => void checker.removeWords(words) } },
+              ),
+            onFixed: (list) =>
+              toast(list.length === 1 ? `Fixed “${list[0].problem}”.` : `Fixed ${list.length} clear mistakes.`, {
+                action: {
+                  label: "Put back",
+                  run: () => {
+                    const ed = editorRef.current;
+                    if (ed && !ed.isDestroyed) putBack(ed.view, list.map((i) => i.key));
+                  },
+                },
+              }),
+          },
           dialect: () => viewRef.current.dialect,
           onOpen: (issue, how) => setCheckCard({ issue, focusFirst: how === "menu" }),
           onIssues: (list) => {
             setIssues(list);
             const open = checkCardRef.current;
-            if (open && !list.some((i) => i.key === open.issue.key && i.from === open.issue.from)) setCheckCard(null);
+            if (open && open.issue.type !== "fixed" && !list.some((i) => i.key === open.issue.key && i.from === open.issue.from)) setCheckCard(null);
           },
         }),
         Placeholder.configure({ placeholder: `Start writing. Press ${settingsRef.current.trigger} for commands.` }),
         commandExtension(controller),
         indentExtension(() => viewRef.current.indentAll),
+        ...citationExtensions(() => citeCtx.current),
+        spotlightExtension(),
         findExtension(),
       ],
       content: (doc?.content as object | null) ?? "",
@@ -472,35 +628,66 @@ export default function App() {
     if (import.meta.env.DEV) (window as unknown as { __paper: unknown }).__paper = { editor };
   }, [editor]);
 
+  useEffect(() => {
+    if (editor && !editor.isDestroyed) refreshCitations(editor.view);
+  }, [editor, works, citeStyle]);
+  // The plan changed: the cursor may be on a different part of it.
+  useEffect(() => {
+    if (editor && !editor.isDestroyed) trackParagraph(editor);
+  }, [editor, doc?.plan, trackParagraph]);
+  // Reading aloud ends with the paper it was reading.
+  useEffect(() => stopReading, [doc?.id]);
+
   const focusEditor = useCallback(() => {
-    // Back to the editor with the cursor where it was (unless the find bar
-    // has opened in the meantime).
-    requestAnimationFrame(() => {
+    // Back to the editor with the cursor where it was (unless the find bar is
+    // open). At once, so the next key isn't lost; and again a frame later, for
+    // a page that is only just being shown, unless focus has gone elsewhere.
+    // view.focus() rather than commands.focus(): the TipTap command waits a frame.
+    const focus = () => {
       if ((document.activeElement as HTMLElement | null)?.closest?.(".findbar")) return;
-      // view.focus() rather than commands.focus(): the TipTap command waits
-      // another frame, by which time the find bar may have taken focus.
       const ed = editorRef.current;
-      if (ed && !ed.isDestroyed) ed.view.focus();
+      if (ed && !ed.isDestroyed && !ed.view.hasFocus()) ed.view.focus();
+    };
+    focus();
+    const at = document.activeElement;
+    requestAnimationFrame(() => {
+      if (document.activeElement === at || document.activeElement === document.body) focus();
     });
   }, []);
 
   const closeOverlay = useCallback(() => {
-    setOverlay(null);
+    flushSync(() => setOverlay(null)); // gone before focus moves, or its focus trap takes it back
     focusEditor();
   }, [focusEditor]);
 
   // ---- spelling and grammar ----
-  useEffect(() => checker.subscribe(() => setCheckStatus(checker.status)), []);
+  useEffect(() => {
+    let words = checker.words;
+    return checker.subscribe(() => {
+      setCheckStatus(checker.status);
+      if (checker.words === words) return;
+      // The dictionary changed, here or in Settings.
+      words = checker.words;
+      const ed = editorRef.current;
+      if (ed && !ed.isDestroyed) recheck(ed.view);
+    });
+  }, []);
   // On or off (and the browser's own squiggles the other way round).
   useEffect(() => {
     const ed = editor && !editor.isDestroyed ? editor : null;
     if (!ed) return;
-    setCheckEnabled(ed.view, view.check);
-    if (!view.check) {
+    const on = view.check || view.aiCheck !== "off";
+    setCheckEnabled(ed.view, on);
+    if (!on) {
       setIssues([]);
       setCheckCard(null);
     }
-  }, [editor, view.check, checkStatus]);
+  }, [editor, view.check, view.aiCheck, checkStatus]);
+  // Names in the sources and the setup are spelled right; the kind of writing changes what counts as a slip.
+  useEffect(() => {
+    const ed = editorRef.current;
+    if (ed && !ed.isDestroyed) recheck(ed.view);
+  }, [names, doc?.mode, aiMode]);
   useEffect(() => {
     void checker.setDialect(view.dialect).then(() => {
       const ed = editorRef.current;
@@ -509,10 +696,7 @@ export default function App() {
   }, [view.dialect]);
 
   const addToDictionary = useCallback((word: string) => {
-    void checker.addWord(word).then(() => {
-      const ed = editorRef.current;
-      if (ed && !ed.isDestroyed) recheck(ed.view);
-    });
+    void checker.addWord(word);
     setCheckCard(null);
     toast(`Added “${word}” to your dictionary.`, { kind: "success" });
   }, []);
@@ -567,11 +751,53 @@ export default function App() {
   }, [goHome]);
 
   const createDoc = useCallback(async () => {
-    const d = store.newDoc();
+    const d = newPaper();
     setDocs((all) => upsertDoc(all, d));
     await store.putDoc(d);
     await openDoc(d, true);
   }, [openDoc]);
+
+  /** A Word, Markdown or text file becomes a new paper; the file isn't touched. */
+  const openPaperFile = useCallback(
+    async (file: File) => {
+      try {
+        if (/\.(?:md|markdown|txt)$/i.test(file.name)) {
+          // A plan from another AI starts a paper with that plan, not a paper made of it.
+          const text = await file.text();
+          if (isPlanFile(text)) {
+            const d = store.newDoc();
+            await store.putDoc(d);
+            setDocs((all) => upsertDoc(all, d));
+            setHome(false);
+            await openDoc(d);
+            setOverlay({ kind: "plan-import", text });
+            return;
+          }
+        }
+        const html = await paperHtml(file);
+        const content = generateJSON(html, [
+          StarterKit.configure(starterKitOptions),
+          ...formattingExtensions(),
+          indentExtension(() => false),
+          ...citationExtensions(() => ({ style: "mla", works: [] })),
+        ]);
+        const title = contentText(content).split("\n")[0].trim().slice(0, 80) || file.name.replace(/\.[^.]+$/, "");
+        const d: Doc = { ...store.newDoc(), title, content };
+        await store.putDoc(d);
+        setDocs((all) => upsertDoc(all, d));
+        setHome(false);
+        await openDoc(d);
+        toast(`Opened “${file.name}”. The file itself stays as it is.`, {
+          kind: "success",
+          ms: 9000,
+          action: { label: "Add the assignment", run: () => setOverlay({ kind: "setup", isNew: false }) },
+        });
+      } catch (e) {
+        toast(e instanceof OpenError ? e.message : `“${file.name}” couldn't be opened.`, { kind: "error" });
+      }
+    },
+    [openDoc],
+  );
 
   // First load: reopen the last doc, or start a new one with setup.
   useEffect(() => {
@@ -615,9 +841,12 @@ export default function App() {
       const cur = docRef.current;
       if (!cur) return;
       const assignmentChanged = s.assignment !== cur.setup.assignment;
-      const { sourceFolder, ...fields } = s;
+      const { sourceFolder, mode, features, ...fields } = s;
+      localStorage.setItem(MODE_KEY, mode);
       patchDoc((d) => ({
         ...d,
+        mode: mode === "essay" ? undefined : mode,
+        features,
         sourceFolder: sourceFolder || undefined,
         setup: {
           ...d.setup,
@@ -658,6 +887,40 @@ export default function App() {
     [closeOverlay, patchDoc, refreshCoverage, saveNow],
   );
 
+  /** Fills in what the writer kept from a plan made elsewhere. */
+  const applyPlan = useCallback(
+    (p: PlanParts) => {
+      const cur = docRef.current;
+      if (!cur) return;
+      const { setup, plan, coverage, mode } = cur;
+      submitSetup({
+        mode: p.mode ?? modeOf(mode).id,
+        features: cur.features,
+        assignment: p.assignment ?? setup.assignment,
+        thesis: p.thesis ?? setup.thesis,
+        points: p.points ?? setup.points,
+        sourceFolder: cur.sourceFolder ?? "",
+      });
+      if (p.paragraphs) patchDoc((d) => ({ ...d, plan: normalizePlan(p.paragraphs) }));
+      void saveNow();
+      toast("Your plan is in. The side panel follows it as you write.", {
+        kind: "success",
+        ms: 9000,
+        action: {
+          label: "Undo",
+          run: () => {
+            if (docRef.current?.id !== cur.id) return;
+            setupCtrl.current?.abort();
+            setReadingSetup(false);
+            patchDoc((d) => ({ ...d, setup, plan, coverage, mode }));
+            void saveNow();
+          },
+        },
+      });
+    },
+    [patchDoc, saveNow, submitSetup],
+  );
+
   // ---- settings ----
   const setSettings = useCallback((s: Settings) => {
     settingsRef.current = s;
@@ -684,6 +947,9 @@ export default function App() {
       case "sources":
         flushSync(() => setOverlay({ kind: "sources" }));
         break;
+      case "cite":
+        flushSync(() => setOverlay({ kind: "cite" }));
+        break;
       case "plan":
         flushSync(() => setOverlay({ kind: "plan" }));
         break;
@@ -706,7 +972,7 @@ export default function App() {
   const copyRich = useCallback(async () => {
     const ed = editorRef.current;
     if (!ed) return false;
-    return copyRichText(formattingForPaste(indentsForPaste(ed.getHTML(), viewRef.current.indentAll)), ed.getText({ blockSeparator: "\n\n" }));
+    return copyRichText(citationsForPaste(formattingForPaste(indentsForPaste(ed.getHTML(), viewRef.current.indentAll))), ed.getText({ blockSeparator: "\n\n" }));
   }, []);
   const downloadMarkdown = useCallback(() => {
     const ed = editorRef.current;
@@ -715,14 +981,14 @@ export default function App() {
   }, []);
   const plainText = useCallback(() => {
     const ed = editorRef.current;
-    return ed ? toPlainText(ed.getJSON()) : "";
+    return ed ? toPlainText(ed.getJSON(), docRef.current?.format) : "";
   }, []);
   const fileName = () => fileSafe(editorRef.current ? titleOf(editorRef.current) : "paper");
   const exportDocx = useCallback(async () => {
     const ed = editorRef.current;
     if (!ed) return;
     try {
-      downloadBlob(`${fileName()}.docx`, await toDocx(ed.getJSON(), viewRef.current));
+      downloadBlob(`${fileName()}.docx`, await toDocx(ed.getJSON(), viewRef.current, docRef.current?.format));
       toast("Downloaded as a Word document.", { kind: "success" });
     } catch {
       toast("The Word file couldn't be made.", { kind: "error" });
@@ -777,6 +1043,57 @@ export default function App() {
     if (copy) toast("Made a copy. It's at the top of the list.", { kind: "success" });
   }, [saveNow]);
 
+  // ---- citing, versions, reading aloud ----
+  const cite = useCallback(
+    (p: CitePick, addTo?: number) => {
+      const ed = editorRef.current;
+      if (!ed || ed.isDestroyed) return;
+      const item = { id: p.id, page: p.page };
+      if (addTo !== undefined) {
+        const node = ed.state.doc.nodeAt(addTo);
+        if (node?.type.name === "citation") updateCitation(ed.view, addTo, { items: [...(node.attrs as CitationAttrs).items, item], authorNamed: false });
+        return;
+      }
+      if (insertCitation(ed.view, [item], { authorNamed: p.authorNamed, quote: p.quote }))
+        toast(`Your ${styleOf(citeCtx.current.style).list} list is at the end, and keeps itself up to date.`, {
+          kind: "success",
+          ms: 7000,
+          action: { label: "Show", run: () => void goToWorksCited(ed.view) },
+        });
+    },
+    [],
+  );
+  const saveVersion = useCallback(async (name: string) => {
+    const d = docRef.current;
+    const ed = editorRef.current;
+    if (!d || !ed || ed.isDestroyed) return;
+    const content = ed.getJSON();
+    await store.addVersion({ docId: d.id, at: Date.now(), reason: "named", name: name || "Saved version", words: wordCount(contentText(content)), content });
+  }, []);
+  const restoreVersion = useCallback(
+    async (v: Version) => {
+      const d = docRef.current;
+      const ed = editorRef.current;
+      if (!d || !ed || ed.isDestroyed) return;
+      const now = ed.getJSON();
+      await store.addVersion({ docId: d.id, at: Date.now(), reason: "before", words: wordCount(contentText(now)), content: now });
+      skipCut.current = true;
+      closeOverlay();
+      ed.commands.setContent((v.content as object | null) ?? "", { emitUpdate: true });
+      toast("Went back to that version. The draft you had is in the list too.", {
+        kind: "success",
+        ms: 9000,
+        action: { label: "Undo", run: () => void ed.commands.undo() },
+      });
+    },
+    [closeOverlay],
+  );
+  const startReading = useCallback(() => {
+    const ed = editorRef.current;
+    if (!ed || ed.isDestroyed) return;
+    void readAloud(ed, SPEECH_LANG[viewRef.current.dialect]).then((why) => why && toast(why, { kind: "error" }));
+  }, []);
+
   // ---- updates (desktop app) ----
   const updateRef = useRef(update);
   updateRef.current = update;
@@ -804,7 +1121,7 @@ export default function App() {
   homeRef.current = home;
   const runAction = (id: ActionId) => {
     const ed = editorRef.current && !editorRef.current.isDestroyed ? editorRef.current : null;
-    const always: ActionId[] = ["new", "home", "backup", "theme-light", "theme-dark", "theme-system", "update-now"];
+    const always: ActionId[] = ["new", "home", "open-file", "backup", "theme-light", "theme-dark", "theme-system", "update-now"];
     if (homeRef.current && !always.includes(id)) {
       if (!docRef.current) return;
       setHome(false);
@@ -831,7 +1148,46 @@ export default function App() {
       case "plan":
       case "sources":
       case "documents":
+      case "cite":
         utilityRef.current(id);
+        break;
+      case "open-file":
+        paperInput.current?.click();
+        break;
+      case "plan-import":
+        setOverlay({ kind: "plan-import" });
+        break;
+      case "mode":
+        setOverlay({ kind: "setup", isNew: false, parts: true });
+        break;
+      case "plan-titles": {
+        const n = ed ? insertTitles(ed.view, docRef.current?.plan ?? []) : 0;
+        toast(n ? `Added ${n} title${n === 1 ? "" : "s"} from your plan.` : "There are no planned titles left to add.", { kind: n ? "success" : undefined });
+        focusEditor();
+        break;
+      }
+      case "paper-format":
+        setOverlay({ kind: "format" });
+        break;
+      case "versions":
+        setOverlay({ kind: "versions" });
+        break;
+      case "save-version":
+        void saveVersion("").then(() =>
+          toast("Saved this version.", { kind: "success", action: { label: "See versions", run: () => setOverlay({ kind: "versions" }) } }),
+        );
+        break;
+      case "works-cited":
+        if (ed && goToWorksCited(ed.view) === "added") toast("Added. The works you cite are listed here as you go.", { kind: "success" });
+        break;
+      case "outline":
+      case "revise":
+        setFocusMode(false);
+        setPanelTab(id);
+        if (!settingsRef.current.panelOpen) setSettings({ ...settingsRef.current, panelOpen: true });
+        break;
+      case "read-aloud":
+        startReading();
         break;
       case "settings":
         setOverlay({ kind: "settings", section: "appearance" });
@@ -944,6 +1300,21 @@ export default function App() {
       case "check-toggle":
         setView((v) => ({ ...v, check: !v.check }));
         break;
+      case "proof-off":
+      case "proof-suggest":
+      case "proof-fix": {
+        const aiCheck = id === "proof-off" ? "off" : id === "proof-fix" ? "fix" : "suggest";
+        const was = viewRef.current.aiCheck;
+        setView((v) => ({ ...v, aiCheck }));
+        if (was === "off" && aiCheck !== "off")
+          toast("AI proofreading is on. Each paragraph goes to Claude once you finish it.", { kind: "success", ms: 7000 });
+        break;
+      }
+      case "proof-fix-all": {
+        const n = ed ? fixClear(ed.view) : 0;
+        toast(n ? `Fixed ${n} mistake${n === 1 ? "" : "s"}. Click a marked word to see what it was.` : "There's nothing clear-cut to fix.", { kind: n ? "success" : undefined });
+        break;
+      }
       case "check-settings":
         setOverlay({ kind: "settings", section: "writing" });
         break;
@@ -979,6 +1350,8 @@ export default function App() {
       else if (IS_MAC && e.altKey && !e.shiftKey && e.code === "KeyF") id = "replace";
       else if (!IS_MAC && !e.shiftKey && !e.altKey && k === "h") id = "replace";
       else if (!e.shiftKey && !e.altKey && k === "f") id = "find";
+      else if (!e.shiftKey && !e.altKey && k === "o") id = "open-file";
+      else if (!e.shiftKey && e.altKey && !e.getModifierState("AltGraph") && k === "c") id = "cite";
       else if (!e.shiftKey && !e.altKey && k === ",") id = "settings";
       if (!id) return;
       // Ctrl+K is a link only in the draft (the chat and other boxes keep it).
@@ -989,7 +1362,7 @@ export default function App() {
         return;
       }
       // Other screens keep their own keys; Home only answers Home.
-      if (overlayRef.current || (homeRef.current && id !== "home")) return;
+      if (overlayRef.current || (homeRef.current && id !== "home" && id !== "open-file")) return;
       e.preventDefault();
       e.stopPropagation();
       runRef.current(id);
@@ -1011,6 +1384,8 @@ export default function App() {
         docs={docs}
         currentId={doc?.id}
         trigger={settings.trigger}
+        onOpenFile={(f) => void openPaperFile(f)}
+        onSettings={doc ? () => runAction("settings") : undefined}
         onDelete={(id) => void deletePaper(id)}
         onDuplicate={(id) => void duplicatePaper(id)}
         onBackup={() => runAction("backup")}
@@ -1054,15 +1429,30 @@ export default function App() {
             setDocs(await store.listDocs());
             return `Restored: ${r.added} added${r.updated ? `, ${r.updated} updated` : ""}${r.kept ? `, ${r.kept} already here (kept)` : ""}.`;
           } catch (err) {
-            return err instanceof SyntaxError ? "That file isn't a Paper Editor backup." : String((err as Error).message ?? err);
+            return err instanceof SyntaxError ? "That file isn't an Inkling backup." : String((err as Error).message ?? err);
           }
         }}
       />
   ) : null;
+  const paperPicker = (
+    <input
+      ref={paperInput}
+      type="file"
+      accept={PAPER_ACCEPT}
+      hidden
+      data-testid="paper-input"
+      onChange={(e) => {
+        const f = e.target.files?.[0];
+        e.target.value = "";
+        if (f) void openPaperFile(f);
+      }}
+    />
+  );
   if (!doc)
     return homeScreen ? (
       <>
         {homeScreen}
+        {paperPicker}
         <Toasts />
       </>
     ) : (
@@ -1070,7 +1460,17 @@ export default function App() {
     );
 
   const nextUp = nextUpOf(doc);
+  /** A draft with headings and no plan yet: the plan opens on them. */
+  const draftPlan = overlay?.kind === "plan" && editor && !doc.plan?.length ? planFromDraft(editor.state.doc) : [];
   const target = doc.setup.wordTarget;
+  const title = titleIn(doc.content);
+  const front = frontOf(doc.format, title);
+  const features = featuresOf(doc, {
+    assignment: !!doc.setup.assignment,
+    thesis: !!doc.setup.thesis || doc.setup.points.length > 0,
+    plan: !!doc.plan?.length,
+    sources: sources.list.length > 0,
+  });
 
   return (
     <div
@@ -1088,6 +1488,7 @@ export default function App() {
         } as CSSProperties
       }
     >
+      <style>{pageCss(doc.format, title, fontOf(view.font).css)}</style>
       {chatOpen &&
         !focusMode &&
         (() => {
@@ -1113,7 +1514,7 @@ export default function App() {
           return popped.chat ? (
             <PopOut
               name="chat"
-              title="Chat · Paper Editor"
+              title="Chat · Inkling"
               onClosed={() => setPopped((p) => ({ ...p, chat: false }))}
               onWindow={(w) => (popWin.current.chat = w)}
             >
@@ -1142,6 +1543,7 @@ export default function App() {
             settings={settings}
             panelOpen={settings.panelOpen}
             chatOpen={chatOpen}
+            features={features}
             updateReady={updateReady}
             desktop={IS_DESKTOP}
             onAction={(id) => runAction(id === "updates" && updateReady ? "update-now" : id)}
@@ -1154,6 +1556,8 @@ export default function App() {
             settings={settings}
             issues={issues.length}
             checkStatus={checkStatus}
+            clear={issues.filter((i) => i.type === "ai" && i.sure).length}
+            proofStatus={proofStatus}
             onAction={runAction}
             onView={(patch) => setView((v) => ({ ...v, ...patch }))}
           />
@@ -1196,7 +1600,8 @@ export default function App() {
         )}
         <div className="column">
           <div className="sheet">
-            <div className="page">
+            <div className={`page${doc.format?.front ? ` titled titled-${doc.format.style}` : ""}`}>
+              {front && <PaperFront front={front} onEdit={() => setOverlay({ kind: "format" })} />}
               <EditorContent editor={editor} className="editor" />
               <PageEdge side="left" view={view} onChange={setView} />
               <PageEdge side="right" view={view} onChange={setView} />
@@ -1207,6 +1612,15 @@ export default function App() {
           <FindBar editor={editor} replace={find.replace} focusToken={find.token} onClose={() => setFind(null)} />
         )}
         {editor && !overlay && !linkEdit && !checkCard && <LinkBubble editor={editor} onEdit={() => runAction("link")} />}
+        {editor && !overlay && !linkEdit && !checkCard && (
+          <CitationCard
+            editor={editor}
+            sources={sources.list}
+            onDetails={(id) => setOverlay({ kind: "sources", start: { kind: "edit", id } })}
+            onAdd={(pos) => setOverlay({ kind: "cite", addTo: pos })}
+          />
+        )}
+        <ReadAloudBar />
         {editor && linkEdit && <LinkEditor editor={editor} edit={linkEdit} onClose={() => setLinkEdit(null)} />}
         {editor && checkCard && !overlay && (
           <CheckCard
@@ -1215,11 +1629,14 @@ export default function App() {
             focusFirst={checkCard.focusFirst}
             onFix={(fix) => {
               setCheckCard(null);
-              applyFix(editor.view, checkCard.issue, fix);
+              if (checkCard.issue.type === "fixed") {
+                putBack(editor.view, [checkCard.issue.key]);
+                editor.view.focus();
+              } else applyFix(editor.view, checkCard.issue, fix);
             }}
             onIgnore={() => {
               setCheckCard(null);
-              ignoreIssue(editor.view, checkCard.issue);
+              (checkCard.issue.type === "fixed" ? keepFix : ignoreIssue)(editor.view, checkCard.issue);
               editor.view.focus();
             }}
             onAddWord={() => {
@@ -1310,23 +1727,30 @@ export default function App() {
         <SidePanel
           popped={popped.panel}
           onPop={() => togglePop("panel")}
+          editor={editor}
+          tab={panelTab}
+          onTab={setPanelTab}
+          onReadAloud={startReading}
+          onCite={(id, page) => cite({ id, page, authorNamed: false })}
           doc={doc}
           nextUp={nextUp}
           words={words}
           reading={readingSetup}
           sources={sources.list}
-          trigger={settings.trigger}
-          sourcesKey={settings.keys.sources}
-          planKey={settings.keys.plan}
-          paragraph={paragraph}
-          planNow={planFor(doc.plan, paragraph)}
+          features={features}
+          onAction={(id) => {
+            window.focus();
+            runAction(id);
+          }}
+          paragraph={place.paragraph}
+          planNow={planFor(doc.plan, place.planned)}
           onRelease={focusEditor}
         />
           );
           return popped.panel ? (
             <PopOut
               name="panel"
-              title="Side panel · Paper Editor"
+              title="Side panel · Inkling"
               onClosed={() => setPopped((p) => ({ ...p, panel: false }))}
               onWindow={(w) => (popWin.current.panel = w)}
             >
@@ -1344,26 +1768,35 @@ export default function App() {
           key={doc.id}
           doc={doc}
           isNew={overlay.isNew}
+          parts={overlay.parts}
           sourceNames={sources.list.map((s) => s.name)}
           opening={sources.opening}
           suggestedFolder={suggestFolder(doc)}
           onAddFiles={sources.addFiles}
           onSubmit={submitSetup}
+          onImport={() => setOverlay({ kind: "plan-import" })}
           onClose={closeOverlay}
         />
       )}
       {overlay?.kind === "plan" && (
         <PlanScreen
-          plan={doc.plan ?? []}
-          outline={doc.setup.points}
-          startAt={paragraph}
-          onSave={(plan) => {
-            patchDoc((d) => ({ ...d, plan }));
+          plan={doc.plan?.length ? doc.plan : draftPlan}
+          mode={doc.mode}
+          points={doc.setup.points}
+          startAt={place.planned ?? place.paragraph}
+          missingTitles={(plan) => (editor ? missingTitles(editor.state.doc, plan) : [])}
+          onSave={(plan, titles) => {
+            // Opened on a draft's own headings and left as it was: nothing was planned.
+            const untouched = !doc.plan?.length && plan.every(isBlank) && titlesOf(plan) === titlesOf(fromGroups(toGroups(draftPlan)));
+            patchDoc((d) => ({ ...d, plan: untouched ? [] : plan }));
+            if (titles && editor) insertTitles(editor.view, plan);
             void saveNow();
             closeOverlay();
           }}
+          onImport={() => setOverlay({ kind: "plan-import" })}
         />
       )}
+      {overlay?.kind === "plan-import" && <PlanImport key={doc.id} doc={doc} text={overlay.text} onApply={applyPlan} onClose={closeOverlay} />}
       {overlay?.kind === "sources" && (
         <SourcesOverlay
           sources={sources.list}
@@ -1386,6 +1819,52 @@ export default function App() {
           onAddText={sources.addText}
           onRemove={(id) => void sources.remove(id)}
           onRetry={sources.retry}
+          onClose={closeOverlay}
+          style={citeStyle}
+          start={overlay.start}
+          onStartDone={() => (overlay.cite ? setOverlay({ kind: "cite" }) : closeOverlay())}
+          onDetails={sources.setDetails}
+          onAddManual={sources.addManual}
+        />
+      )}
+      {overlay?.kind === "cite" && editor && (
+        <CitePicker
+          sources={sources.list}
+          style={citeStyle}
+          citedIds={citedIds(editor.state.doc)}
+          adding={overlay.addTo !== undefined}
+          onStyle={setCiteStyle}
+          onPick={(p) => {
+            closeOverlay();
+            cite(p, overlay.addTo);
+          }}
+          onSources={() => setOverlay({ kind: "sources" })}
+          onManual={() => setOverlay({ kind: "sources", start: { kind: "manual" }, cite: true })}
+          onClose={closeOverlay}
+        />
+      )}
+      {overlay?.kind === "format" && (
+        <FormatOverlay
+          format={doc.format ?? blankFront(citeStyle)}
+          title={title}
+          sample={contentText(doc.content).slice(title.length).trim().slice(0, 700)}
+          classLook={view.font === "times" && view.spacing === "double" && view.indentAll}
+          onSave={(format: PaperFormat, look) => {
+            localStorage.setItem(STYLE_KEY, format.style);
+            patchDoc((d) => ({ ...d, format }));
+            if (look) setView((v) => ({ ...v, font: "times", spacing: "double", indentAll: true, textSize: 17 }));
+            void saveNow();
+            closeOverlay();
+          }}
+          onClose={closeOverlay}
+        />
+      )}
+      {overlay?.kind === "versions" && editor && (
+        <VersionsOverlay
+          docId={doc.id}
+          current={editor.getJSON()}
+          onSaveNow={saveVersion}
+          onRestore={(v) => void restoreVersion(v)}
           onClose={closeOverlay}
         />
       )}
@@ -1432,12 +1911,13 @@ export default function App() {
               const parts = [`${r.added} added`, r.updated ? `${r.updated} updated` : "", r.kept ? `${r.kept} already here (kept)` : ""];
               return `Restored: ${parts.filter(Boolean).join(", ")}. Open them from Home (${IS_MAC ? "⌘" : "Ctrl"}+Shift+H).`;
             } catch (err) {
-              return err instanceof SyntaxError ? "That file isn't a Paper Editor backup." : String((err as Error).message ?? err);
+              return err instanceof SyntaxError ? "That file isn't an Inkling backup." : String((err as Error).message ?? err);
             }
           }}
         />
       )}
       {homeScreen}
+      {paperPicker}
       <Toasts />
     </div>
   );
@@ -1458,8 +1938,8 @@ function stamp(ms: number): string {
 /** What the chat can see, in one line. */
 function chatContextLine(d: Doc, sourceCount: number, words: number): string {
   const parts = [
-    d.setup.thesis.trim() ? "your thesis" : "no thesis yet",
-    `${sourceCount} source${sourceCount === 1 ? "" : "s"}`,
+    d.setup.thesis.trim() ? `your ${modeOf(d.mode).thesis.short}` : `no ${modeOf(d.mode).thesis.short} yet`,
+    ...(sourceCount || featuresOf(d).sources ? [`${sourceCount} source${sourceCount === 1 ? "" : "s"}`] : []),
     `${words.toLocaleString()}-word draft`,
   ];
   return "Sees " + parts.join(", ");
@@ -1483,7 +1963,7 @@ function Loading() {
     <div className="loading">
       {blocked && (
         <p className="loading-blocked" role="alert" data-testid="db-blocked">
-          Paper Editor is open in another tab that's holding your papers. Close that tab (or reload it), and this one
+          Inkling is open in another tab that's holding your papers. Close that tab (or reload it), and this one
           will open.
         </p>
       )}

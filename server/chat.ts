@@ -12,6 +12,7 @@ import { stream } from "hono/streaming";
 import type { ChatRequest, ChatSource } from "../shared/api";
 import { SOURCE_IMAGE_TYPES, paragraphTypeLabel } from "../shared/api";
 import { citeOf } from "../shared/sources";
+import { modeNote } from "../shared/modes";
 import { getClient, modelFor } from "./llm";
 import type { Mode } from "./handlers";
 
@@ -117,6 +118,7 @@ function setupText(req: ChatRequest): string {
         .slice(0, 80)
         .map((p, i) =>
           [
+            p.section && `SECTION: ${p.section.title || "(untitled)"} (${paragraphTypeLabel(p.section.role)})`,
             `Paragraph ${i + 1} (${paragraphTypeLabel(p.type)})`,
             p.idea && `  Idea: ${p.idea}`,
             p.goal && `  Goal: ${p.goal}`,
@@ -151,7 +153,7 @@ export function buildMessages(req: ChatRequest): Anthropic.MessageParam[] {
   };
   const lastIndex = out.length - 1;
   const lastText = history[lastIndex].content;
-  const where = req.cursorParagraph ? `\n(The student's cursor is in paragraph ${req.cursorParagraph}.)` : "";
+  const where = req.cursorParagraph ? `\n(The student's cursor is in paragraph ${req.cursorParagraph} of the draft${req.cursorPlanned && req.cursorPlanned !== req.cursorParagraph ? `, which is paragraph ${req.cursorPlanned} of their plan` : ""}.)` : "";
   const draftNote = tag("current_draft", (draft || "(nothing written yet)") + where);
   if (lastIndex === 0) {
     (out[0].content as Anthropic.ContentBlockParam[]).splice(-1, 1, { type: "text", text: `${draftNote}\n\n${lastText}` });
@@ -204,7 +206,7 @@ export function chatRoutes(app: Hono, getMode: () => Mode) {
           {
             model: modelFor("chat"),
             max_tokens: 8000,
-            system: CHAT_SYSTEM,
+            system: CHAT_SYSTEM + modeNote(req.mode),
             output_config: { effort: "medium" },
             messages,
           },

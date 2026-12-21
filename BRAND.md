@@ -86,7 +86,10 @@ helper, highlights of what's new, and the mark. Used sparingly, it means
 
 **Spelling and grammar underlines** are the conventional colours, because
 people already know them: wavy red `#D93025` for spelling and wavy blue
-`#2F6FD6` for grammar (lighter in dark mode).
+`#2F6FD6` for grammar (lighter in dark mode). AI proofreading is the helper, so
+it's wavy Spark. Words it fixed have a Spark Soft background and a dotted Spark
+underline, so nothing changes unseen. Words it adds to the dictionary are
+announced, and carry a Spark dot in Settings.
 
 **Rules:** text meets WCAG AA contrast on its surface. Never use Spark for
 errors (that's Danger) or for ordinary buttons (that's Ink Blue). Dark mode
@@ -132,6 +135,18 @@ easy on the eyes.
   insert, then paragraph and lists, then more. Spelling and grammar sits at
   the far right with its count. On narrower windows the least-used buttons
   move into **More**. It never wraps onto two rows at normal sizes.
+- **Side panel:** three tabs (Guide, Outline, Revise) with an Ink Blue
+  underline. "Next up" is the one card, because it's the one thing to do. A
+  part with nothing in it isn't shown; one short list, "When you're ready",
+  offers what could be added.
+- **Kinds of writing:** four cards at the top of setup. A kind renames and
+  hides parts; it never removes what the writer has written. New features say
+  which kinds they suit, and use that kind's words (a story has a premise, not
+  a thesis).
+- **Plan:** the writer's words are the largest thing on it. Roles, tools and
+  optional boxes stay quiet until a paragraph is in use.
+- **Home:** each paper is a card with the top of its page drawn small. The
+  latest one is the wide card at the top.
 - **Buttons:** primary is Ink Blue with white text; secondary is a quiet
   outline; destructive actions use Danger and always offer undo.
 - **Menus and popovers:** Raised surface, 9 px corners, `--shadow`; a tick
