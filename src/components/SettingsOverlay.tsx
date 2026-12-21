@@ -1,9 +1,24 @@
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { COMMANDS, defaultSettings, validateSettings } from "../commands/registry";
 import type { CommandId, Settings } from "../types";
-import { DEFAULT_VIEW, PAGE_MAX, PAGE_MIN, zoomLabel, type View } from "../lib/view";
+import { DEFAULT_VIEW, DOC_FONTS, PAGE_MAX, PAGE_MIN, SPACINGS, THEMES, zoomLabel, type View } from "../lib/view";
 import { useFocusTrap } from "./useFocusTrap";
 import { AiSettingsSection } from "./AiSettingsSection";
+import { UpdatesSection } from "./UpdatesSection";
+import type { UpdateState } from "../lib/desktop";
+import { Icon, type IconName } from "./Icon";
+
+export type SettingsSection = "appearance" | "ai" | "page" | "keys" | "papers" | "updates" | "log";
+
+const NAV: { id: SettingsSection; label: string; icon: IconName }[] = [
+  { id: "appearance", label: "Appearance", icon: "sun" },
+  { id: "ai", label: "AI", icon: "spark" },
+  { id: "keys", label: "Keys", icon: "keyboard" },
+  { id: "page", label: "Page", icon: "file" },
+  { id: "papers", label: "Papers & export", icon: "download" },
+  { id: "updates", label: "Updates", icon: "update" },
+  { id: "log", label: "Usage log", icon: "stats" },
+];
 
 export function SettingsOverlay({
   settings,
@@ -18,6 +33,11 @@ export function SettingsOverlay({
   onExportLog,
   onBackup,
   onRestore,
+  onDocx,
+  onPdf,
+  update: updateState,
+  saveFirst,
+  section,
 }: {
   settings: Settings;
   onChange: (s: Settings) => void;
@@ -34,12 +54,27 @@ export function SettingsOverlay({
   onBackup: () => Promise<number>;
   /** Adds the papers in a backup file; resolves to a message. */
   onRestore: (file: File) => Promise<string>;
+  onDocx: () => void;
+  onPdf: () => void;
+  /** The desktop app's update state (null in the browser). */
+  update: UpdateState | null;
+  /** Saves the open paper (before an update restarts the app). */
+  saveFirst: () => Promise<void>;
+  /** Open scrolled to this section. */
+  section?: SettingsSection;
 }) {
   const [draft, setDraft] = useState<Settings>(settings);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const triggerRef = useRef<HTMLInputElement>(null);
-  const ref = useFocusTrap<HTMLDivElement>(onClose, () => triggerRef.current);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  // From the keyboard (trigger then ,) the cursor starts in the trigger box;
+  // from a button or the menu, in the section asked for.
+  const ref = useFocusTrap<HTMLDivElement>(onClose, () =>
+    section
+      ? (bodyRef.current?.querySelector<HTMLElement>(`[data-section="${section}"] :is(input, select, button:not([disabled]))`) ?? null)
+      : triggerRef.current,
+  );
 
   // Changes apply as soon as they are valid.
   const update = (next: Settings) => {
@@ -54,15 +89,135 @@ export function SettingsOverlay({
     setNotice(msg);
     setTimeout(() => setNotice(null), ms);
   };
+  const [active, setActive] = useState<SettingsSection>(section ?? (focusAi ? "ai" : "keys"));
+  const jump = (id: SettingsSection, smooth = true) => {
+    setActive(id);
+    const el = bodyRef.current?.querySelector<HTMLElement>(`[data-section="${id}"]`);
+    el?.scrollIntoView({ block: "start", behavior: smooth ? "smooth" : "auto" });
+  };
+  useLayoutEffect(() => {
+    if (section) jump(section, false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // The nav follows the scrolling.
+  const onScroll = () => {
+    const body = bodyRef.current;
+    if (!body) return;
+    const top = body.getBoundingClientRect().top + 40;
+    let cur: SettingsSection = NAV[0].id;
+    for (const n of NAV) {
+      const el = body.querySelector<HTMLElement>(`[data-section="${n.id}"]`);
+      if (el && el.getBoundingClientRect().top <= top) cur = n.id;
+    }
+    if (body.scrollTop + body.clientHeight >= body.scrollHeight - 4) cur = NAV[NAV.length - 1].id;
+    setActive(cur);
+  };
 
   return (
-    <div className="overlay-backdrop">
+    <div className="overlay-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div ref={ref} className="overlay settings" role="dialog" aria-modal="true" aria-labelledby="settings-title">
-        <h1 id="settings-title">Settings</h1>
+        <nav className="settings-nav" aria-label="Settings sections">
+          <h1 id="settings-title">Settings</h1>
+          {NAV.map((n) => (
+            <button
+              key={n.id}
+              type="button"
+              tabIndex={-1}
+              className={`settings-nav-item${active === n.id ? " active" : ""}`}
+              onClick={() => jump(n.id)}
+              data-testid={`settings-nav-${n.id}`}
+            >
+              <Icon name={n.icon} size={16} />
+              {n.label}
+            </button>
+          ))}
+          <button type="button" tabIndex={-1} className="settings-close icon-btn" aria-label="Close settings" onClick={onClose}>
+            <Icon name="x" size={18} />
+          </button>
+        </nav>
+        <div className="settings-body" ref={bodyRef} onScroll={onScroll}>
+        <Section id="appearance" title="Appearance">
+          <div className="seg" role="radiogroup" aria-label="Theme">
+            {THEMES.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                role="radio"
+                aria-checked={view.theme === t.id}
+                className={`seg-item${view.theme === t.id ? " on" : ""}`}
+                onClick={() => onView((v) => ({ ...v, theme: t.id }))}
+                data-testid={`theme-${t.id}`}
+              >
+                <Icon name={t.id === "light" ? "sun" : t.id === "dark" ? "moon" : "settings"} size={15} />
+                {t.label}
+              </button>
+            ))}
+          </div>
+          <div className="settings-pair">
+            <div>
+              <label htmlFor="doc-font">Font of the paper</label>
+              <select
+                id="doc-font"
+                value={view.font}
+                onChange={(e) => onView((v) => ({ ...v, font: e.target.value as View["font"] }))}
+                data-testid="doc-font"
+              >
+                {DOC_FONTS.map((f) => (
+                  <option key={f.id} value={f.id} style={{ fontFamily: f.css }}>
+                    {f.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="doc-spacing">Line spacing</label>
+              <select
+                id="doc-spacing"
+                value={view.spacing}
+                onChange={(e) => onView((v) => ({ ...v, spacing: e.target.value as View["spacing"] }))}
+                data-testid="doc-spacing"
+              >
+                {SPACINGS.map((x) => (
+                  <option key={x.id} value={x.id}>
+                    {x.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <p className="muted">The font and spacing carry over to Word and PDF exports. For most class papers (MLA, APA): Times New Roman, double spaced, first lines indented.</p>
+          <div className="settings-actions">
+            <button
+              type="button"
+              className="btn"
+              onClick={() => onView((v) => ({ ...v, font: "times", spacing: "double", indentAll: true, textSize: 17 }))}
+              data-testid="preset-mla"
+            >
+              Use the class paper style
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={() => onView((v) => ({ ...v, font: DEFAULT_VIEW.font, spacing: DEFAULT_VIEW.spacing, indentAll: false, textSize: DEFAULT_VIEW.textSize }))}
+            >
+              Back to Inkling's style
+            </button>
+          </div>
+          <label className="settings-check">
+            <input type="checkbox" checked={view.sheet} onChange={(e) => onView((v) => ({ ...v, sheet: e.target.checked }))} data-testid="sheet" />
+            Show the paper as a sheet
+          </label>
+          <label className="settings-check">
+            <input type="checkbox" checked={view.toolbar} onChange={(e) => onView((v) => ({ ...v, toolbar: e.target.checked }))} data-testid="show-toolbar" />
+            Show the toolbar (everything in it also has a key, and is in the command palette)
+          </label>
+        </Section>
 
-        <AiSettingsSection focusKey={focusAi} onChanged={onAiChanged} />
+        <div data-section="ai">
+          <AiSettingsSection focusKey={focusAi} onChanged={onAiChanged} />
+        </div>
 
-        <section>
+        <section data-section="keys">
           <h2>Keys</h2>
           <div className="key-grid">
             <label htmlFor="key-trigger">Trigger</label>
@@ -95,7 +250,7 @@ export function SettingsOverlay({
           )}
         </section>
 
-        <section>
+        <section data-section="page">
           <h2>Page</h2>
           <label className="settings-check">
             <input
@@ -142,9 +297,15 @@ export function SettingsOverlay({
           </div>
         </section>
 
-        <section>
+        <section data-section="papers">
           <h2>Get the paper out</h2>
           <div className="settings-actions">
+            <button type="button" onClick={() => onDocx()} data-testid="download-docx">
+              Download Word (.docx)
+            </button>
+            <button type="button" onClick={() => onPdf()} data-testid="download-pdf">
+              Save as PDF
+            </button>
             <button type="button" onClick={async () => flash((await onCopy()) ? "Copied as rich text." : "Copy failed.")} data-testid="copy-rich">
               Copy as rich text
             </button>
@@ -152,10 +313,7 @@ export function SettingsOverlay({
               Download Markdown
             </button>
           </div>
-        </section>
-
-        <section>
-          <h2>Your papers</h2>
+          <h2 className="settings-sub">Your papers</h2>
           <p className="muted">
             Papers are saved on this computer, in this app (or this browser). A backup is one file with every paper, its
             sources, plan and chat: keep it somewhere safe, or restore it in the desktop app or another browser to move
@@ -183,7 +341,12 @@ export function SettingsOverlay({
           </div>
         </section>
 
-        <section>
+        <section data-section="updates">
+          <h2>Updates</h2>
+          <UpdatesSection update={updateState} saveFirst={saveFirst} />
+        </section>
+
+        <section data-section="log">
           <h2>Usage log</h2>
           <p className="muted">Which commands ran, how fast, and whether a result was taken. No draft text.</p>
           <div className="settings-actions">
@@ -212,9 +375,20 @@ export function SettingsOverlay({
           <span>
             <kbd>Esc</kbd> close
           </span>
+          <span>Changes are saved as you make them.</span>
+        </div>
         </div>
       </div>
     </div>
+  );
+}
+
+function Section({ id, title, children }: { id: SettingsSection; title: string; children: ReactNode }) {
+  return (
+    <section data-section={id}>
+      <h2>{title}</h2>
+      {children}
+    </section>
   );
 }
 

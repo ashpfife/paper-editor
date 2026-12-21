@@ -1,5 +1,10 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import { readFileSync } from "node:fs";
+
+// The app shows its version (Settings → Updates) and compares it with the latest release.
+const { version } = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")) as { version: string };
+process.env.VITE_APP_VERSION = version;
 
 const apiPort = Number(process.env.API_PORT ?? 8787);
 const clientPort = Number(process.env.CLIENT_PORT ?? 5173);

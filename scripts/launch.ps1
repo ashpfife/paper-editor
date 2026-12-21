@@ -1,8 +1,8 @@
-# For a desktop shortcut on Windows: starts Paper Editor (if it isn't already
+# For a desktop shortcut on Windows: starts Inkling (if it isn't already
 # running) and opens it in the browser. Runs the one-step launcher
 # (scripts/start.mjs) on port 5173, the address the app has always used here,
 # so papers saved in the browser stay where they are. The app runs in a
-# minimized window titled "Paper Editor"; close that window to stop it.
+# minimized window titled "Inkling"; close that window to stop it.
 #
 # Shortcut target:
 #   powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "<folder>\scripts\launch.ps1"
@@ -30,4 +30,4 @@ foreach ($l in $listeners) {
 
 # start.mjs opens the browser itself, or just opens it if the app is already
 # running and up to date (an out-of-date copy is restarted with the new code).
-Start-Process cmd.exe -ArgumentList "/c title Paper Editor && set PORT=$port&& set STRICT_PORT=1&& node scripts\start.mjs || pause" -WorkingDirectory $project -WindowStyle Minimized
+Start-Process cmd.exe -ArgumentList "/c title Inkling && set PORT=$port&& set STRICT_PORT=1&& node scripts\start.mjs || pause" -WorkingDirectory $project -WindowStyle Minimized

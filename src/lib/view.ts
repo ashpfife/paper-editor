@@ -15,7 +15,46 @@ export type View = {
   chatWidth: number;
   /** Width of the side panel on the right, in px. */
   panelWidth: number;
+  /** Light, dark, or follow the computer's setting. */
+  theme: Theme;
+  /** The typeface of the paper itself. */
+  font: DocFont;
+  /** Line spacing of the paper. */
+  spacing: LineSpacing;
+  /** Show the text on a sheet of paper (off: straight on the background). */
+  sheet: boolean;
+  /** Show the toolbar along the top. */
+  toolbar: boolean;
 };
+
+export type Theme = "system" | "light" | "dark";
+export type DocFont = "book" | "times" | "georgia" | "sans";
+export type LineSpacing = "single" | "comfortable" | "oneHalf" | "double";
+
+export const THEMES: { id: Theme; label: string }[] = [
+  { id: "system", label: "Match my computer" },
+  { id: "light", label: "Light" },
+  { id: "dark", label: "Dark" },
+];
+
+/** css: the page's font stack. word: the font named in a Word export. */
+export const DOC_FONTS: { id: DocFont; label: string; css: string; word: string }[] = [
+  { id: "book", label: "Book (Charter)", css: 'Charter, "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif', word: "Charter" },
+  { id: "times", label: "Times New Roman", css: '"Times New Roman", Times, "Liberation Serif", serif', word: "Times New Roman" },
+  { id: "georgia", label: "Georgia", css: 'Georgia, "DejaVu Serif", serif', word: "Georgia" },
+  { id: "sans", label: "Sans serif", css: '"Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif', word: "Calibri" },
+];
+
+/** css: line-height on the page. word: Word's line spacing in 240ths of a line. */
+export const SPACINGS: { id: LineSpacing; label: string; css: number; word: number }[] = [
+  { id: "single", label: "Single", css: 1.3, word: 240 },
+  { id: "comfortable", label: "Comfortable", css: 1.65, word: 330 },
+  { id: "oneHalf", label: "1.5 lines", css: 1.95, word: 360 },
+  { id: "double", label: "Double (most class papers)", css: 2.4, word: 480 },
+];
+
+export const fontOf = (id: DocFont) => DOC_FONTS.find((f) => f.id === id) ?? DOC_FONTS[0];
+export const spacingOf = (id: LineSpacing) => SPACINGS.find((s) => s.id === id) ?? SPACINGS[1];
 
 export const ZOOM_STEPS = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2] as const;
 export const TEXT_MIN = 13;
@@ -29,7 +68,19 @@ export const PANEL_MAX = 600;
 /** The page keeps at least this much room between the two sides. */
 export const MAIN_MIN = 340;
 
-export const DEFAULT_VIEW: View = { zoom: 1, textSize: 19, indentAll: false, pageWidth: 665, chatWidth: 360, panelWidth: 280 };
+export const DEFAULT_VIEW: View = {
+  zoom: 1,
+  textSize: 19,
+  indentAll: false,
+  pageWidth: 665,
+  chatWidth: 360,
+  panelWidth: 280,
+  theme: "system",
+  font: "book",
+  spacing: "comfortable",
+  sheet: true,
+  toolbar: true,
+};
 
 const KEY = "paper-editor.view";
 
@@ -46,6 +97,11 @@ export function normalizeView(v: unknown): View {
     pageWidth: Math.round(clamp(num(o.pageWidth, d.pageWidth), PAGE_MIN, PAGE_MAX)),
     chatWidth: Math.round(clamp(num(o.chatWidth, d.chatWidth), CHAT_MIN, CHAT_MAX)),
     panelWidth: Math.round(clamp(num(o.panelWidth, d.panelWidth), PANEL_MIN, PANEL_MAX)),
+    theme: THEMES.some((t) => t.id === o.theme) ? (o.theme as Theme) : d.theme,
+    font: DOC_FONTS.some((f) => f.id === o.font) ? (o.font as DocFont) : d.font,
+    spacing: SPACINGS.some((x) => x.id === o.spacing) ? (o.spacing as LineSpacing) : d.spacing,
+    sheet: typeof o.sheet === "boolean" ? o.sheet : d.sheet,
+    toolbar: typeof o.toolbar === "boolean" ? o.toolbar : d.toolbar,
   };
 }
 

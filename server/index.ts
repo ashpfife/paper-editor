@@ -171,7 +171,7 @@ if (serveClient) {
 }
 
 serve({ fetch: app.fetch, port, hostname: "127.0.0.1" }, (info) => {
-  const where = serveClient ? `Paper Editor is running at http://localhost:${info.port}` : `paper-editor server on http://127.0.0.1:${info.port}`;
+  const where = serveClient ? `Inkling is running at http://localhost:${info.port}` : `paper-editor server on http://127.0.0.1:${info.port}`;
   console.log(`${where}  mode=${mode()}`);
   if (mode() === "live") warmUp();
   else if (forcedDemo) console.log("AI_MODE=mock: results are canned, the model is not called.");

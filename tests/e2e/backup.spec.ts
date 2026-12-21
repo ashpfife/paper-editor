@@ -25,7 +25,7 @@ test("back up and restore papers", async ({ page, browser }) => {
   await page.keyboard.type("|,");
   const [download] = await Promise.all([page.waitForEvent("download"), page.getByTestId("backup").click()]);
   await expect(page.locator(".notice")).toContainText("Saved a backup of 1 papers");
-  expect(download.suggestedFilename()).toMatch(/^paper-editor-backup-\d{4}-\d\d-\d\d\.json$/);
+  expect(download.suggestedFilename()).toMatch(/^inkling-backup-\d{4}-\d\d-\d\d\.json$/);
   const file = await download.path();
 
   // A fresh browser profile: nothing there; restore brings the paper, its thesis and chat.
@@ -61,6 +61,6 @@ test("back up and restore papers", async ({ page, browser }) => {
 
   // Not a backup: a clear message.
   await fresh.getByTestId("restore-file").setInputFiles({ name: "x.json", mimeType: "application/json", buffer: Buffer.from("{}") });
-  await expect(fresh.locator(".notice")).toContainText("isn't a Paper Editor backup");
+  await expect(fresh.locator(".notice")).toContainText("isn't an Inkling backup");
   await ctx.close();
 });

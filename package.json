@@ -1,12 +1,12 @@
 {
   "name": "paper-editor",
   "private": true,
-  "description": "A keyboard-first writing editor for class papers, with Claude as a helper that never writes the paper for you.",
+  "description": "Inkling: a keyboard-first writing app for class papers. A hint when you're stuck; the writing stays yours.",
   "license": "MIT",
   "engines": {
     "node": ">=22.12"
   },
-  "version": "0.1.2",
+  "version": "0.2.0",
   "type": "module",
   "scripts": {
     "start": "node scripts/start.mjs",
@@ -23,7 +23,6 @@
     "dist:mac": "node scripts/build-electron.mjs && electron-builder --mac",
     "dist:linux": "node scripts/build-electron.mjs && electron-builder --linux"
   },
-  "dependencies": {},
   "devDependencies": {
     "@anthropic-ai/sdk": "^1.15.0",
     "@hono/node-server": "^2.1.11",
@@ -38,9 +37,11 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
     "concurrently": "^10.0.7",
+    "docx": "^9.18.0",
     "dotenv": "^18.0.10",
     "electron": "^45.7.0",
     "electron-builder": "^26.18.0",
+    "electron-updater": "^6.8.11",
     "hono": "^4.13.23",
     "idb": "^8.0.4",
     "mammoth": "^1.13.1",
@@ -59,10 +60,10 @@
     "electron-winstaller@5.4.0": true
   },
   "main": "electron/main.mjs",
-  "productName": "Paper Editor",
+  "productName": "Inkling",
   "build": {
     "appId": "io.github.papereditor.app",
-    "productName": "Paper Editor",
+    "productName": "Inkling",
     "directories": {
       "output": "release",
       "buildResources": "build"
@@ -72,7 +73,8 @@
       "electron/**",
       "electron-dist/**",
       "build/icon.png",
-      "package.json"
+      "package.json",
+      "!electron/updater.mjs"
     ],
     "asar": true,
     "win": {
@@ -90,8 +92,8 @@
       "perMachine": false,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "Paper Editor",
-      "artifactName": "Paper-Editor-Setup-${version}.${ext}"
+      "shortcutName": "Inkling",
+      "artifactName": "Inkling-Setup-${version}.${ext}"
     },
     "mac": {
       "target": [
@@ -101,17 +103,25 @@
             "arm64",
             "x64"
           ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
         }
       ],
       "category": "public.app-category.productivity",
-      "artifactName": "Paper-Editor-${version}-${arch}.${ext}"
+      "artifactName": "Inkling-${version}-${arch}.${ext}"
     },
     "linux": {
       "target": [
         "AppImage"
       ],
       "category": "Office",
-      "artifactName": "Paper-Editor-${version}.${ext}"
+      "artifactName": "Inkling-${version}.${ext}",
+      "synopsis": "A hint when you're stuck; the writing stays yours."
     },
     "publish": {
       "provider": "github",

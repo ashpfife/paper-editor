@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- Inkling app icon. The ink drop is the writing; the caret is the cursor
+       (and the | key that asks for a hint); the spark is the hint. See BRAND.md. -->
+  <defs>
+    <linearGradient id="bg" x1="0.15" y1="0" x2="0.85" y2="1">
+      <stop offset="0" stop-color="#2E4386"/>
+      <stop offset="1" stop-color="#151C3A"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.3" cy="0.18" r="0.75">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="drop" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFBF1"/>
+      <stop offset="1" stop-color="#EFE5CF"/>
+    </linearGradient>
+    <filter id="sh" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="20" stdDeviation="24" flood-color="#070B1C" flood-opacity="0.45"/>
+    </filter>
+  </defs>
+  <rect x="64" y="64" width="896" height="896" rx="208" fill="url(#bg)"/>
+  <rect x="64" y="64" width="896" height="896" rx="208" fill="url(#glow)"/>
+  <path filter="url(#sh)" fill="url(#drop)"
+        d="M512 196 C 600 318 744 452 744 612 A 232 232 0 1 1 280 612 C 280 452 424 318 512 196 Z"/>
+  <rect x="488" y="482" width="48" height="268" rx="24" fill="#E8774B"/>
+  <path fill="#E8774B" d="M622 392 Q 627 435 670 440 Q 627 445 622 488 Q 617 445 574 440 Q 617 435 622 392 Z"/>
+</svg>

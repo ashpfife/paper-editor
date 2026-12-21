@@ -13,7 +13,10 @@ export default defineConfig({
   reporter: [["list"]],
   use: {
     baseURL: `http://localhost:${CLIENT_PORT}`,
-    channel: process.env.PW_CHANNEL ?? "msedge",
+    // PW_EXECUTABLE: a Chromium binary to use instead (e.g. on Linux, with no Edge).
+    ...(process.env.PW_EXECUTABLE
+      ? { launchOptions: { executablePath: process.env.PW_EXECUTABLE } }
+      : { channel: process.env.PW_CHANNEL ?? "msedge" }),
     headless: true,
     viewport: { width: 1280, height: 860 },
     acceptDownloads: true,

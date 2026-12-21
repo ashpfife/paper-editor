@@ -8,7 +8,7 @@ import type { CommandId, Doc, LogEvent, Settings } from "./types";
 import { CommandController } from "./editor/controller";
 import { commandExtension } from "./editor/commandExtension";
 import { indentExtension, indentsForPaste } from "./editor/indent";
-import { loadView, saveView, stepText, stepZoom, DEFAULT_VIEW, type View } from "./lib/view";
+import { loadView, saveView, stepText, stepZoom, DEFAULT_VIEW, fontOf, spacingOf, type View } from "./lib/view";
 import { PageEdge, Resizer, ViewControls } from "./components/ViewControls";
 import { PopOut, type PopName } from "./components/PopOut";
 import { copyRichText, downloadFile, fileSafe, toMarkdown } from "./editor/markdown";
@@ -29,12 +29,33 @@ import { PlanScreen } from "./components/PlanScreen";
 import { paragraphNumberAt, planFor, toParagraphPlan } from "./editor/paragraphs";
 import { useChat } from "./lib/useChat";
 import type { ChatRequest } from "../shared/api";
+import { findExtension } from "./editor/find";
+import { FindBar } from "./components/FindBar";
+import { Toolbar } from "./components/Toolbar";
+import { CommandPalette } from "./components/CommandPalette";
+import { HelpOverlay } from "./components/HelpOverlay";
+import { Toasts } from "./components/Toasts";
+import { Icon } from "./components/Icon";
+import { updateNow } from "./components/UpdatesSection";
+import type { SettingsSection } from "./components/SettingsOverlay";
+import { toast } from "./lib/toast";
+import { downloadBlob, minutesLabel, textStats, toDocx, toPlainText } from "./lib/exporters";
+import { IS_DESKTOP, desktop, useUpdate, type MenuAction } from "./lib/desktop";
+import { IS_MAC, type ActionId } from "./lib/actions";
 
-type Overlay = null | { kind: "setup"; isNew: boolean } | { kind: "documents" } | { kind: "sources" } | { kind: "settings"; focusAi?: boolean } | { kind: "plan" };
+type Overlay =
+  | null
+  | { kind: "setup"; isNew: boolean }
+  | { kind: "documents" }
+  | { kind: "sources" }
+  | { kind: "settings"; focusAi?: boolean; section?: SettingsSection }
+  | { kind: "plan" }
+  | { kind: "palette" }
+  | { kind: "help" };
+
+const TIP_KEY = "paper-editor.tipDismissed";
 
 const AUTOSAVE_MS = 1000;
-/** Running in the desktop app (Electron), not a browser tab. */
-const IS_DESKTOP = /\bElectron\//.test(navigator.userAgent);
 const POPPED_KEY = "paper-editor.popped";
 function loadPopped(): Record<PopName, boolean> {
   const none = { chat: false, panel: false };
@@ -102,6 +123,27 @@ export default function App() {
   const [aiMode, setAiMode] = useState<"live" | "mock" | "offline" | null>(null);
   const [saved, setSaved] = useState(true);
   const [readingSetup, setReadingSetup] = useState(false);
+  /** Find bar: open, with replace showing; token re-focuses it on a repeat Ctrl+F. */
+  const [find, setFind] = useState<{ replace: boolean; token: number } | null>(null);
+  /** Focus mode: only the page (toolbar, sides and status bar step away). */
+  const [focusMode, setFocusMode] = useState(false);
+  const focusModeRef = useRef(false);
+  focusModeRef.current = focusMode;
+  const [statsOpen, setStatsOpen] = useState(false);
+  /** Words highlighted, for "12 of 840 words". */
+  const [selWords, setSelWords] = useState(0);
+  const [tipShown, setTipShown] = useState(() => !localStorage.getItem(TIP_KEY));
+  const update = useUpdate();
+  const updateReady =
+    update && (update.status === "available" || update.status === "ready") ? (update.latest?.version ?? null) : null;
+
+  // Theme: light, dark, or the computer's; the desktop app's windows follow it too.
+  useEffect(() => {
+    const root = document.documentElement;
+    if (view.theme === "system") delete root.dataset.theme;
+    else root.dataset.theme = view.theme;
+    void desktop?.setTheme(view.theme);
+  }, [view.theme]);
 
   const settingsRef = useRef(settings);
   const docRef = useRef<Doc | null>(null);
@@ -357,6 +399,7 @@ export default function App() {
         Placeholder.configure({ placeholder: `Start writing. Press ${settingsRef.current.trigger} for commands.` }),
         commandExtension(controller),
         indentExtension(() => viewRef.current.indentAll),
+        findExtension(),
       ],
       content: (doc?.content as object | null) ?? "",
       autofocus: false,
@@ -384,6 +427,8 @@ export default function App() {
       },
       onSelectionUpdate: ({ editor: ed }) => {
         trackParagraph(ed);
+        const { from, to, empty } = ed.state.selection;
+        setSelWords(empty ? 0 : wordCount(ed.state.doc.textBetween(from, to, "\n\n", " ")));
         const d = docRef.current;
         if (d) d.cursor = { anchor: ed.state.selection.anchor, head: ed.state.selection.head };
       },
@@ -397,8 +442,15 @@ export default function App() {
   }, [editor]);
 
   const focusEditor = useCallback(() => {
-    // Back to the editor with the cursor where it was.
-    requestAnimationFrame(() => editorRef.current?.commands.focus(null, { scrollIntoView: false }));
+    // Back to the editor with the cursor where it was (unless the find bar
+    // has opened in the meantime).
+    requestAnimationFrame(() => {
+      if ((document.activeElement as HTMLElement | null)?.closest?.(".findbar")) return;
+      // view.focus() rather than commands.focus(): the TipTap command waits
+      // another frame, by which time the find bar may have taken focus.
+      const ed = editorRef.current;
+      if (ed && !ed.isDestroyed) ed.view.focus();
+    });
   }, []);
 
   const closeOverlay = useCallback(() => {
@@ -431,21 +483,10 @@ export default function App() {
     setHome(true);
   }, [saveNow]);
   useEffect(() => {
-    if (!IS_DESKTOP) return;
+    // Older desktop builds asked for Home with this event; still honoured.
     const onHome = () => void goHome();
-    // From the app menu (File → Home) and the shortcut.
     window.addEventListener("paper-editor:home", onHome);
-    const onKey = (e: KeyboardEvent) => {
-      if (e.ctrlKey && e.shiftKey && !e.altKey && e.code === "KeyH") {
-        e.preventDefault();
-        void goHome();
-      }
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => {
-      window.removeEventListener("paper-editor:home", onHome);
-      window.removeEventListener("keydown", onKey, true);
-    };
+    return () => window.removeEventListener("paper-editor:home", onHome);
   }, [goHome]);
 
   const createDoc = useCallback(async () => {
@@ -595,15 +636,294 @@ export default function App() {
     if (!ed) return;
     downloadFile(`${fileSafe(titleOf(ed))}.md`, toMarkdown(ed.getJSON()), "text/markdown");
   }, []);
+  const plainText = useCallback(() => {
+    const ed = editorRef.current;
+    return ed ? toPlainText(ed.getJSON()) : "";
+  }, []);
+  const fileName = () => fileSafe(editorRef.current ? titleOf(editorRef.current) : "paper");
+  const exportDocx = useCallback(async () => {
+    const ed = editorRef.current;
+    if (!ed) return;
+    try {
+      downloadBlob(`${fileName()}.docx`, await toDocx(ed.getJSON(), viewRef.current));
+      toast("Downloaded as a Word document.", { kind: "success" });
+    } catch {
+      toast("The Word file couldn't be made.", { kind: "error" });
+    }
+  }, []);
+  const exportPdf = useCallback(async () => {
+    if (desktop) {
+      const file = await desktop.savePdf(fileName());
+      if (file) toast("Saved as a PDF.", { kind: "success", action: { label: "Show", run: () => void desktop!.showFile(file) } });
+      return;
+    }
+    toast('In the print window, choose "Save as PDF" as the printer.', { ms: 6000 });
+    setTimeout(() => window.print(), 400);
+  }, []);
+  const backupAll = useCallback(async () => {
+    await saveNow();
+    const backup = await store.exportAll();
+    downloadFile(`inkling-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(backup), "application/json");
+    return backup.docs.length;
+  }, [saveNow]);
   const exportLog = useCallback(async () => {
     const events = await store.readLog();
     downloadFile(`usage-log-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(events, null, 2), "application/json");
     return events.length;
   }, []);
 
+  // ---- papers: delete (with undo) and duplicate, from Home ----
+  const deletePaper = useCallback(async (id: string) => {
+    const wasOpen = docRef.current?.id === id;
+    if (wasOpen) clearTimeout(saveTimer.current);
+    const gone = await store.deleteDoc(id);
+    if (wasOpen) {
+      docRef.current = null;
+      setDocState(null);
+    }
+    setDocs(await store.listDocs());
+    if (!gone) return;
+    toast(`Deleted “${gone.doc.title || "Untitled"}”.`, {
+      action: {
+        label: "Undo",
+        run: async () => {
+          await store.restoreDeleted(gone);
+          setDocs(await store.listDocs());
+        },
+      },
+    });
+  }, []);
+  const duplicatePaper = useCallback(async (id: string) => {
+    await saveNow();
+    const copy = await store.duplicateDoc(id);
+    setDocs(await store.listDocs());
+    if (copy) toast("Made a copy. It's at the top of the list.", { kind: "success" });
+  }, [saveNow]);
+
+  // ---- updates (desktop app) ----
+  const updateRef = useRef(update);
+  updateRef.current = update;
+  const doUpdate = useCallback(() => updateNow(updateRef.current, async () => void (await saveNow())), [saveNow]);
+  const toldAbout = useRef<string | null>(null);
+  useEffect(() => {
+    if (!update) return;
+    if (update.justUpdatedFrom) {
+      const v = update.current;
+      toast(`Inkling is up to date: version ${v}.`, {
+        kind: "success",
+        ms: 10_000,
+        action: { label: "What's new", run: () => window.open(`https://github.com/ashpfife/paper-editor/releases/tag/v${v}`, "_blank") },
+      });
+      void desktop?.dismissUpdated();
+    }
+    if (update.status === "available" && update.latest && toldAbout.current !== update.latest.version) {
+      toldAbout.current = update.latest.version;
+      toast(`Inkling ${update.latest.version} is out.`, { ms: 12_000, action: { label: "Update now", run: () => void doUpdate() } });
+    }
+  }, [update, doUpdate]);
+
+  // ---- every action (toolbar, palette, menu, shortcuts) ----
+  const homeRef = useRef(home);
+  homeRef.current = home;
+  const runAction = (id: ActionId) => {
+    const ed = editorRef.current && !editorRef.current.isDestroyed ? editorRef.current : null;
+    const always: ActionId[] = ["new", "home", "backup", "theme-light", "theme-dark", "theme-system", "update-now"];
+    if (homeRef.current && !always.includes(id)) {
+      if (!docRef.current) return;
+      setHome(false);
+    }
+    const format = () => ed?.chain().focus();
+    switch (id) {
+      case "synonym":
+      case "antonym":
+      case "next":
+      case "opener":
+        setFocusMode(false);
+        controller.runCommand(id);
+        break;
+      case "synonym-stronger":
+      case "synonym-weaker":
+        controller.runCommand("synonym", id === "synonym-stronger" ? ">" : "<");
+        break;
+      case "chat":
+      case "panel":
+        setFocusMode(false);
+        utilityRef.current(id);
+        break;
+      case "setup":
+      case "plan":
+      case "sources":
+      case "documents":
+        utilityRef.current(id);
+        break;
+      case "settings":
+        setOverlay({ kind: "settings", section: "appearance" });
+        break;
+      case "ai-key":
+        setOverlay({ kind: "settings", focusAi: true });
+        break;
+      case "updates":
+        setOverlay({ kind: "settings", section: "updates" });
+        break;
+      case "update-now":
+        void doUpdate();
+        break;
+      case "home":
+        void goHome();
+        break;
+      case "new":
+        setHome(false);
+        void createDoc();
+        break;
+      case "find":
+      case "replace":
+        setFocusMode(false);
+        setFind((f) => ({ replace: id === "replace" || !!f?.replace, token: (f?.token ?? 0) + 1 }));
+        break;
+      case "palette":
+        setOverlay({ kind: "palette" });
+        break;
+      case "shortcuts":
+        setOverlay({ kind: "help" });
+        break;
+      case "focus":
+        if (!focusModeRef.current)
+          toast(`Focus mode. ${IS_MAC ? "⌘" : "Ctrl"}+Shift+F or the button at the top right brings everything back.`);
+        setFocusMode(!focusModeRef.current);
+        focusEditor();
+        break;
+      case "toolbar":
+        setView((v) => ({ ...v, toolbar: !v.toolbar }));
+        break;
+      case "export-docx":
+        void exportDocx();
+        break;
+      case "export-pdf":
+        void exportPdf();
+        break;
+      case "print":
+        window.print();
+        break;
+      case "export-md":
+        downloadMarkdown();
+        toast("Downloaded as Markdown.", { kind: "success" });
+        break;
+      case "export-txt":
+        downloadFile(`${fileName()}.txt`, plainText(), "text/plain");
+        toast("Downloaded as plain text.", { kind: "success" });
+        break;
+      case "copy-rich":
+        void copyRich().then((ok) =>
+          toast(ok ? "Copied. Paste it into Word or Google Docs." : "Couldn't copy.", { kind: ok ? "success" : "error" }),
+        );
+        break;
+      case "backup":
+        void backupAll().then((n) => toast(`Saved a backup of ${n} paper${n === 1 ? "" : "s"}.`, { kind: "success" }));
+        break;
+      case "bold":
+        format()?.toggleBold().run();
+        break;
+      case "italic":
+        format()?.toggleItalic().run();
+        break;
+      case "h1":
+      case "h2":
+      case "h3":
+        format()?.toggleHeading({ level: Number(id[1]) as 1 | 2 | 3 }).run();
+        break;
+      case "paragraph":
+        format()?.setParagraph().run();
+        break;
+      case "undo":
+        format()?.undo().run();
+        break;
+      case "redo":
+        format()?.redo().run();
+        break;
+      case "theme-light":
+      case "theme-dark":
+      case "theme-system":
+        setView((v) => ({ ...v, theme: id.slice(6) as View["theme"] }));
+        break;
+      case "zoom-in":
+      case "zoom-out":
+        setView((v) => ({ ...v, zoom: stepZoom(v.zoom, id === "zoom-in" ? 1 : -1) }));
+        break;
+      case "zoom-reset":
+        setView((v) => ({ ...v, zoom: 1 }));
+        break;
+    }
+  };
+  const runRef = useRef(runAction);
+  runRef.current = runAction;
+
+  // App-wide keys. Each also works from the toolbar, the palette and the menu.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "F1") {
+        e.preventDefault();
+        if (!overlayRef.current) runRef.current("shortcuts");
+        return;
+      }
+      const mod = IS_MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+      if (!mod) return;
+      const k = e.key.toLowerCase();
+      let id: ActionId | null = null;
+      if (k === "k" && !e.shiftKey && !e.altKey) id = "palette";
+      else if (e.shiftKey && !e.altKey && e.code === "KeyH") id = "home";
+      else if (e.shiftKey && !e.altKey && e.code === "KeyF") id = "focus";
+      else if (IS_MAC && e.altKey && !e.shiftKey && e.code === "KeyF") id = "replace";
+      else if (!IS_MAC && !e.shiftKey && !e.altKey && k === "h") id = "replace";
+      else if (!e.shiftKey && !e.altKey && k === "f") id = "find";
+      else if (!e.shiftKey && !e.altKey && k === ",") id = "settings";
+      if (!id) return;
+      if (id === "palette" && overlayRef.current?.kind === "palette") {
+        e.preventDefault();
+        closeOverlay();
+        return;
+      }
+      // Other screens keep their own keys; Home only answers Home.
+      if (overlayRef.current || (homeRef.current && id !== "home")) return;
+      e.preventDefault();
+      e.stopPropagation();
+      runRef.current(id);
+    };
+    window.addEventListener("keydown", onKey, true);
+    // The desktop app's menu.
+    const off = desktop?.onMenu((a: MenuAction) => {
+      if (overlayRef.current && a !== "home" && a !== "new") setOverlay(null);
+      runRef.current(a);
+    });
+    return () => {
+      window.removeEventListener("keydown", onKey, true);
+      off?.();
+    };
+  }, [closeOverlay]);
+
   const homeScreen = home ? (
       <HomeScreen
         docs={docs}
+        currentId={doc?.id}
+        trigger={settings.trigger}
+        onDelete={(id) => void deletePaper(id)}
+        onDuplicate={(id) => void duplicatePaper(id)}
+        onBackup={() => runAction("backup")}
+        onHelp={() => {
+          if (doc) {
+            setHome(false);
+            setOverlay({ kind: "help" });
+          } else void createDoc().then(() => setOverlay({ kind: "help" }));
+        }}
+        updateNote={
+          updateReady ? (
+            <>
+              {" · "}
+              <button type="button" className="link-btn" onClick={() => void doUpdate()} data-testid="home-update">
+                Update to {updateReady}
+              </button>
+            </>
+          ) : null
+        }
         onBack={
           doc
             ? () => {
@@ -633,14 +953,22 @@ export default function App() {
         }}
       />
   ) : null;
-  if (!doc) return homeScreen ?? <Loading />;
+  if (!doc)
+    return homeScreen ? (
+      <>
+        {homeScreen}
+        <Toasts />
+      </>
+    ) : (
+      <Loading />
+    );
 
   const nextUp = nextUpOf(doc);
   const target = doc.setup.wordTarget;
 
   return (
     <div
-      className={`app ${settings.panelOpen ? "with-panel" : ""}${view.indentAll ? " indent-all" : ""}`}
+      className={`app ${settings.panelOpen ? "with-panel" : ""}${view.indentAll ? " indent-all" : ""}${view.sheet ? " sheet-on" : ""}${focusMode ? " focus-mode" : ""}`}
       data-ai={aiMode ?? ""}
       style={
         {
@@ -649,10 +977,13 @@ export default function App() {
           "--page-w": `${view.pageWidth}px`,
           "--chat-w": `${view.chatWidth}px`,
           "--panel-w": `${view.panelWidth}px`,
+          "--doc-font": fontOf(view.font).css,
+          "--doc-lh": spacingOf(view.spacing).css,
         } as CSSProperties
       }
     >
       {chatOpen &&
+        !focusMode &&
         (() => {
           const panel = (
             <ChatPanel
@@ -686,7 +1017,7 @@ export default function App() {
             panel
           );
         })()}
-      {chatOpen && !popped.chat && (
+      {chatOpen && !popped.chat && !focusMode && (
         <Resizer
           side="chat"
           label="Chat width"
@@ -697,20 +1028,79 @@ export default function App() {
         />
       )}
       <main className="main" aria-hidden={overlay ? true : undefined}>
+        {view.toolbar && !focusMode && (
+          <Toolbar
+            editor={editor}
+            title={doc.title}
+            saved={saved}
+            settings={settings}
+            panelOpen={settings.panelOpen}
+            chatOpen={chatOpen}
+            updateReady={updateReady}
+            desktop={IS_DESKTOP}
+            onAction={(id) => runAction(id === "updates" && updateReady ? "update-now" : id)}
+          />
+        )}
+        {tipShown && !focusMode && (
+          <div className="tip" role="note" data-testid="tip">
+            <Icon name="spark" size={16} className="tip-icon" />
+            <span>
+              <strong>Tip:</strong> press <kbd>{settings.trigger}</kbd> while you write for help with a word or what to say
+              next, or use the buttons above. <kbd>{IS_MAC ? "⌘" : "Ctrl"}</kbd>+<kbd>K</kbd> finds anything.
+            </span>
+            <button type="button" className="link-btn" onMouseDown={(e) => e.preventDefault()} onClick={() => setOverlay({ kind: "help" })}>
+              How it works
+            </button>
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label="Dismiss tip"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                localStorage.setItem(TIP_KEY, "1");
+                setTipShown(false);
+              }}
+            >
+              <Icon name="x" size={14} />
+            </button>
+          </div>
+        )}
+        {focusMode && (
+          <button
+            type="button"
+            className="focus-exit"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => setFocusMode(false)}
+            title={`Leave focus mode (${IS_MAC ? "⌘" : "Ctrl"}+Shift+F)`}
+            data-testid="focus-exit"
+          >
+            <Icon name="focus" size={16} /> Leave focus mode
+          </button>
+        )}
         <div className="column">
-          <div className="page">
-            <EditorContent editor={editor} className="editor" />
-            <PageEdge side="left" view={view} onChange={setView} />
-            <PageEdge side="right" view={view} onChange={setView} />
+          <div className="sheet">
+            <div className="page">
+              <EditorContent editor={editor} className="editor" />
+              <PageEdge side="left" view={view} onChange={setView} />
+              <PageEdge side="right" view={view} onChange={setView} />
+            </div>
           </div>
         </div>
+        {find && editor && (
+          <FindBar editor={editor} replace={find.replace} focusToken={find.token} onClose={() => setFind(null)} />
+        )}
         <footer className="status" data-testid="status">
           <span className="status-next" data-testid="status-next" title={nextUp}>
             {doc.activeDirection ? <span className="tag">direction</span> : null}
             {nextUp ? nextUp : <span className="muted">Press {settings.trigger} then {settings.keys.next} for what to write next</span>}
           </span>
           <span className="status-right">
-            {IS_DESKTOP && (
+            {updateReady && !view.toolbar && (
+              <button type="button" className="tag tag-button spark" onClick={() => void doUpdate()} title="Download, save your paper and restart">
+                update to {updateReady}
+              </button>
+            )}
+            {!view.toolbar && (
               <button type="button" className="tag tag-button" title="All your papers (Ctrl+Shift+H)" onClick={() => void goHome()} data-testid="go-home">
                 Home
               </button>
@@ -729,15 +1119,27 @@ export default function App() {
             {aiMode === "offline" && <span className="tag warn">server offline</span>}
             <ViewControls view={view} onChange={setView} />
             <span className={`save ${saved ? "" : "dirty"}`} aria-label={saved ? "Saved" : "Saving"} />
-            <span data-testid="status-words">
-              {words.toLocaleString()}
-              {target ? ` / ${target.toLocaleString()}` : ""} words
+            <span className="words-wrap">
+              <button
+                type="button"
+                className="words-btn"
+                tabIndex={-1}
+                title="Word count and reading time"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => setStatsOpen((o) => !o)}
+                data-testid="status-words"
+              >
+                {selWords ? `${selWords.toLocaleString()} of ` : ""}
+                {words.toLocaleString()}
+                {target ? ` / ${target.toLocaleString()}` : ""} words
+              </button>
+              {statsOpen && <StatsPopover text={plainText()} words={words} target={target} onClose={() => setStatsOpen(false)} />}
             </span>
           </span>
         </footer>
       </main>
 
-      {settings.panelOpen && !popped.panel && (
+      {settings.panelOpen && !popped.panel && !focusMode && (
         <Resizer
           side="panel"
           label="Side panel width"
@@ -748,6 +1150,7 @@ export default function App() {
         />
       )}
       {settings.panelOpen &&
+        !focusMode &&
         (() => {
           const panel = (
         <SidePanel
@@ -845,8 +1248,17 @@ export default function App() {
           }}
         />
       )}
+      {overlay?.kind === "palette" && (
+        <CommandPalette settings={settings} desktop={IS_DESKTOP} onRun={runAction} onClose={closeOverlay} />
+      )}
+      {overlay?.kind === "help" && <HelpOverlay settings={settings} onClose={closeOverlay} />}
       {overlay?.kind === "settings" && (
         <SettingsOverlay
+          section={overlay.section}
+          update={update}
+          saveFirst={async () => void (await saveNow())}
+          onDocx={() => void exportDocx()}
+          onPdf={() => void exportPdf()}
           settings={settings}
           onChange={setSettings}
           view={view}
@@ -857,19 +1269,14 @@ export default function App() {
           onCopy={copyRich}
           onMarkdown={downloadMarkdown}
           onExportLog={exportLog}
-          onBackup={async () => {
-            await saveNow();
-            const backup = await store.exportAll();
-            downloadFile(`paper-editor-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(backup), "application/json");
-            return backup.docs.length;
-          }}
+          onBackup={backupAll}
           onRestore={async (file) => {
             try {
               await saveNow();
               const r = await store.importAll(JSON.parse(await file.text()));
               setDocs(await store.listDocs());
               const parts = [`${r.added} added`, r.updated ? `${r.updated} updated` : "", r.kept ? `${r.kept} already here (kept)` : ""];
-              return `Restored: ${parts.filter(Boolean).join(", ")}. Press | then d to open them.`;
+              return `Restored: ${parts.filter(Boolean).join(", ")}. Open them from Home (${IS_MAC ? "⌘" : "Ctrl"}+Shift+H).`;
             } catch (err) {
               return err instanceof SyntaxError ? "That file isn't a Paper Editor backup." : String((err as Error).message ?? err);
             }
@@ -877,6 +1284,7 @@ export default function App() {
         />
       )}
       {homeScreen}
+      <Toasts />
     </div>
   );
 }
@@ -925,6 +1333,55 @@ function Loading() {
           will open.
         </p>
       )}
+    </div>
+  );
+}
+
+/** Click the word count: words, characters, paragraphs, reading time. */
+function StatsPopover({ text, words, target, onClose }: { text: string; words: number; target?: number; onClose: () => void }) {
+  const st = textStats(text);
+  useEffect(() => {
+    const off = (e: MouseEvent) => {
+      if (!(e.target as HTMLElement).closest(".words-wrap")) onClose();
+    };
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("mousedown", off);
+    window.addEventListener("keydown", esc);
+    return () => {
+      window.removeEventListener("mousedown", off);
+      window.removeEventListener("keydown", esc);
+    };
+  }, [onClose]);
+  const rows: [string, string][] = [
+    ["Words", words.toLocaleString()],
+    ["Characters", st.characters.toLocaleString()],
+    ["Characters without spaces", st.charactersNoSpaces.toLocaleString()],
+    ["Paragraphs", st.paragraphs.toLocaleString()],
+    ["Sentences", st.sentences.toLocaleString()],
+    ["Average sentence", st.sentences ? `${Math.round(words / st.sentences)} words` : "–"],
+    ["Reading time", minutesLabel(st.readMinutes)],
+    ["Speaking time", minutesLabel(st.speakMinutes)],
+  ];
+  return (
+    <div className="stats-pop" role="dialog" aria-label="Word count" data-testid="stats">
+      <dl>
+        {rows.map(([k, v]) => (
+          <div key={k}>
+            <dt>{k}</dt>
+            <dd>{v}</dd>
+          </div>
+        ))}
+      </dl>
+      {target ? (
+        <div className="stats-target">
+          <div className="bar">
+            <div style={{ width: `${Math.min(100, (words / target) * 100)}%` }} />
+          </div>
+          <span className="muted">
+            {words >= target ? "Target reached" : `${(target - words).toLocaleString()} words to go`} (target {target.toLocaleString()})
+          </span>
+        </div>
+      ) : null}
     </div>
   );
 }

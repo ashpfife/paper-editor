@@ -200,6 +200,21 @@ export class CommandController {
     if (this.state.mode !== "idle") this.reset();
   }
 
+  /**
+   * Runs a command from a toolbar button or the command palette, as if its
+   * key had been pressed after the trigger. Synonyms with nothing highlighted
+   * wait for a highlight, as from the keyboard.
+   */
+  runCommand(command: CommandId, modifier?: Modifier) {
+    const view = this.view;
+    if (!view) return;
+    if (this.state.mode !== "idle") this.reset();
+    view.focus();
+    const def = COMMAND_BY_ID[command];
+    this.run(view, command, modifier, def.needsTarget ? !view.state.selection.empty : false);
+    this.emit();
+  }
+
   // ---- effects ----
   private apply(view: EditorView, effect: Effect, rerun: boolean) {
     switch (effect.type) {

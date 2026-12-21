@@ -24,7 +24,7 @@ const env = {
   SOURCES_ROOT: path.join(userData, "sources"),
 } as Record<string, string>;
 
-/** PAPER_EDITOR_EXE: test the packaged app (e.g. release/win-unpacked/Paper Editor.exe) instead. */
+/** PAPER_EDITOR_EXE: test the packaged app (e.g. release/win-unpacked/Inkling.exe) instead. */
 const exe = process.env.PAPER_EDITOR_EXE;
 async function launch(): Promise<ElectronApplication> {
   // Started from another folder, as a shortcut does: nothing may depend on the current folder.
@@ -38,7 +38,7 @@ test("desktop app: write, pop out, restart", async () => {
   let app = await launch();
   let win = await app.firstWindow();
   await expect(win.getByTestId("setup-assignment")).toBeVisible({ timeout: 30_000 });
-  expect(await win.title()).toBe("Paper Editor");
+  expect(await win.title()).toBe("Inkling");
   await expect(win.getByTestId("setup-assignment")).toBeFocused();
   // On a cold first start the key can come before the page listens for it: press until it closes.
   await expect(async () => {
@@ -87,10 +87,10 @@ test("desktop app: write, pop out, restart", async () => {
   await win.getByRole("listbox", { name: "Papers" }).press("Enter");
   await expect(win.getByTestId("home")).toHaveCount(0);
   await expect(win.getByTestId("editor")).toContainText("Remote work moves the cost");
-  // ...and File → Home in the app menu.
+  // ...and File → All Papers in the app menu.
   await app.evaluate(({ Menu }) => {
     const file = Menu.getApplicationMenu()!.items.find((i) => i.label === "File")!;
-    file.submenu!.items.find((i) => i.label === "Home")!.click();
+    file.submenu!.items.find((i) => i.label === "All Papers (Home)")!.click();
   });
   await expect(win.getByTestId("home")).toBeVisible();
   await win.keyboard.press("Escape");

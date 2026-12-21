@@ -172,7 +172,7 @@ export async function exportAll(): Promise<Backup> {
 export async function importAll(raw: unknown): Promise<{ added: number; updated: number; kept: number }> {
   const b = raw as Partial<Backup>;
   if (!b || b.format !== "paper-editor-backup" || !Array.isArray(b.docs)) {
-    throw new Error("That file isn't a Paper Editor backup.");
+    throw new Error("That file isn't an Inkling backup.");
   }
   const d = await db();
   const tx = d.transaction(["docs", "sources", "chats"], "readwrite");
@@ -200,4 +200,51 @@ export async function importAll(raw: unknown): Promise<{ added: number; updated:
   }
   await tx.done;
   return { added, updated, kept };
+}
+
+/** Everything a deleted paper had, so "Undo" can put it back. */
+export type DeletedPaper = { doc: Doc; sources: Source[]; chat: ChatMessage[] };
+
+/** Deletes a paper with its sources and chat. Resolves to what was removed. */
+export async function deleteDoc(id: string): Promise<DeletedPaper | null> {
+  const d = await db();
+  const tx = d.transaction(["docs", "sources", "chats"], "readwrite");
+  const doc = await tx.objectStore("docs").get(id);
+  if (!doc) {
+    await tx.done;
+    return null;
+  }
+  const sources = await tx.objectStore("sources").index("docId").getAll(id);
+  const chat = (await tx.objectStore("chats").get(id))?.messages ?? [];
+  await tx.objectStore("docs").delete(id);
+  for (const s of sources) await tx.objectStore("sources").delete(s.id);
+  await tx.objectStore("chats").delete(id);
+  await tx.done;
+  if (getLastDocId() === id) localStorage.removeItem(LAST_DOC_KEY);
+  return { doc, sources, chat };
+}
+
+/** Puts a deleted paper back exactly as it was. */
+export async function restoreDeleted(p: DeletedPaper): Promise<void> {
+  const d = await db();
+  const tx = d.transaction(["docs", "sources", "chats"], "readwrite");
+  await tx.objectStore("docs").put(p.doc);
+  for (const s of p.sources) await tx.objectStore("sources").put(s);
+  if (p.chat.length) await tx.objectStore("chats").put({ docId: p.doc.id, messages: p.chat });
+  await tx.done;
+}
+
+/** A copy of a paper (and its sources), titled "… (copy)". */
+export async function duplicateDoc(id: string): Promise<Doc | null> {
+  const d = await db();
+  const doc = await d.get("docs", id);
+  if (!doc) return null;
+  const now = Date.now();
+  const copy: Doc = { ...structuredClone(doc), id: crypto.randomUUID(), title: `${doc.title} (copy)`, createdAt: now, updatedAt: now };
+  const sources = await d.getAllFromIndex("sources", "docId", id);
+  const tx = d.transaction(["docs", "sources"], "readwrite");
+  await tx.objectStore("docs").put(copy);
+  for (const s of sources) await tx.objectStore("sources").put({ ...s, id: crypto.randomUUID(), docId: copy.id });
+  await tx.done;
+  return copy;
 }

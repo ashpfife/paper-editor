@@ -1,10 +1,10 @@
-// Paper Editor as a desktop app. The app's own server (the same one `npm start`
+// Inkling (formerly Paper Editor) as a desktop app. The app's own server (the same one `npm start`
 // runs) starts inside this process on a fixed local port, and the window
 // shows the built app from it. Pop-out windows (chat, side panel) are real
 // app windows. Settings and the API key are shared with the browser version
 // (~/.paper-editor/settings.json); papers live in this app's own storage.
 
-import { app, BrowserWindow, Menu, dialog, nativeTheme, shell, screen } from "electron";
+import { app, BrowserWindow, Menu, dialog, ipcMain, nativeTheme, shell, screen } from "electron";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,8 +16,10 @@ const PORT = Number(process.env.PAPER_EDITOR_PORT || 47615);
 const URL_BASE = `http://127.0.0.1:${PORT}`;
 const isMac = process.platform === "darwin";
 
-app.setName("Paper Editor");
-if (process.env.PAPER_EDITOR_USER_DATA) app.setPath("userData", process.env.PAPER_EDITOR_USER_DATA);
+// The app was called "Paper Editor" before it became Inkling: its papers stay
+// in the folder of that name, so nothing is lost by the rename.
+app.setPath("userData", process.env.PAPER_EDITOR_USER_DATA || path.join(app.getPath("appData"), "Paper Editor"));
+app.setName("Inkling");
 
 // One copy at a time: a second launch brings the first one forward.
 if (!app.requestSingleInstanceLock()) {
@@ -101,8 +103,17 @@ function saveState(w) {
 const background = () => (nativeTheme.shouldUseDarkColors ? "#1b1a18" : "#f7f5f0");
 
 function webPreferences() {
-  return { contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: true };
+  return {
+    contextIsolation: true,
+    nodeIntegration: false,
+    sandbox: true,
+    spellcheck: true,
+    preload: path.join(here, "preload.cjs"),
+  };
 }
+
+/** Only the app's own pages may use the desktop bridge. */
+const trusted = (url) => url === URL_BASE || url.startsWith(URL_BASE + "/");
 
 function wire(win) {
   // Links to other sites open in the normal browser.
@@ -169,7 +180,7 @@ function createMainWindow() {
     height: s.height,
     minWidth: 640,
     minHeight: 400,
-    title: "Paper Editor",
+    title: "Inkling",
     backgroundColor: background(),
     autoHideMenuBar: !isMac,
     show: false,
@@ -184,26 +195,79 @@ function createMainWindow() {
   return win;
 }
 
+/** Asks the page to do something from the menu (see onMenu in src/App.tsx). */
+function send(action) {
+  const w = mainWindow;
+  if (!w) return;
+  if (w.isMinimized()) w.restore();
+  w.focus();
+  w.webContents.send("menu:action", action);
+}
+
+/**
+ * A menu item the page carries out. Shortcuts marked `page` are handled by
+ * the page itself (they work in the browser version too), so the menu only
+ * shows them.
+ */
+const item = (label, action, accelerator, page = true) => ({
+  label,
+  accelerator,
+  registerAccelerator: accelerator ? !page : undefined,
+  click: () => send(action),
+});
+
 function buildMenu() {
   // No zoom items: Ctrl+= / Ctrl+- / Ctrl+0 are the app's own page zoom.
   /** @type {Electron.MenuItemConstructorOptions[]} */
   const template = [
-    ...(isMac ? [{ role: "appMenu" }] : []),
+    ...(isMac
+      ? [
+          {
+            role: "appMenu",
+            submenu: [
+              { role: "about" },
+              { label: "Check for Updates…", click: () => updates?.checkFromMenu(mainWindow) },
+              { type: "separator" },
+              item("Settings…", "settings", "Cmd+,"),
+              { type: "separator" },
+              { role: "services" },
+              { type: "separator" },
+              { role: "hide" },
+              { role: "hideOthers" },
+              { role: "unhide" },
+              { type: "separator" },
+              { role: "quit" },
+            ],
+          },
+        ]
+      : []),
     {
       label: "File",
       submenu: [
+        item("New Paper", "new", "CmdOrCtrl+N", false),
+        // The page handles Ctrl+Shift+H itself; this is the same thing from the menu.
+        item("All Papers (Home)", "home", "CmdOrCtrl+Shift+H"),
+        { type: "separator" },
         {
-          label: "Home",
-          // The page handles Ctrl+Shift+H itself; this is the same thing from the menu.
-          accelerator: "CmdOrCtrl+Shift+H",
-          registerAccelerator: false,
-          click: () => {
-            mainWindow?.focus();
-            void mainWindow?.webContents.executeJavaScript('window.dispatchEvent(new Event("paper-editor:home"))');
-          },
+          label: "Export",
+          submenu: [
+            item("Word Document (.docx)…", "export-docx"),
+            item("PDF…", "export-pdf"),
+            item("Markdown (.md)…", "export-md"),
+            item("Plain Text (.txt)…", "export-txt"),
+            { type: "separator" },
+            item("Copy as Rich Text", "copy-rich"),
+          ],
+        },
+        {
+          label: "Print…",
+          accelerator: "CmdOrCtrl+P",
+          click: () => mainWindow?.webContents.print({}),
         },
         { type: "separator" },
-        isMac ? { role: "close" } : { role: "quit" },
+        item("Back Up All Papers…", "backup"),
+        { type: "separator" },
+        ...(isMac ? [{ role: "close" }] : [item("Settings…", "settings", "Ctrl+,"), { type: "separator" }, { role: "quit" }]),
       ],
     },
     {
@@ -216,29 +280,112 @@ function buildMenu() {
         { role: "copy" },
         { role: "paste" },
         { role: "selectAll" },
+        { type: "separator" },
+        item("Find…", "find", "CmdOrCtrl+F"),
+        item("Find and Replace…", "replace", isMac ? "Cmd+Alt+F" : "Ctrl+H"),
       ],
     },
     {
       label: "View",
-      submenu: [{ role: "reload" }, { role: "togglefullscreen" }, { type: "separator" }, { role: "toggleDevTools" }],
+      submenu: [
+        item("Command Palette…", "palette", "CmdOrCtrl+K"),
+        { type: "separator" },
+        item("Side Panel", "panel"),
+        item("Chat", "chat"),
+        item("Toolbar", "toolbar"),
+        item("Focus Mode", "focus", "CmdOrCtrl+Shift+F"),
+        { type: "separator" },
+        { role: "togglefullscreen" },
+        { type: "separator" },
+        { role: "reload" },
+        { role: "toggleDevTools" },
+      ],
     },
     {
       label: "Help",
       submenu: [
-        { label: "Paper Editor on GitHub", click: () => shell.openExternal("https://github.com/ashpfife/paper-editor") },
+        item("Guide and Keyboard Shortcuts", "shortcuts", "F1"),
+        ...(isMac ? [] : [{ label: "Check for Updates…", click: () => updates?.checkFromMenu(mainWindow) }]),
+        { label: "What's New", click: () => shell.openExternal("https://github.com/ashpfife/paper-editor/releases") },
+        { type: "separator" },
+        { label: "Inkling on GitHub", click: () => shell.openExternal("https://github.com/ashpfife/paper-editor") },
         { label: "Get an Anthropic API key", click: () => shell.openExternal("https://platform.claude.com/settings/keys") },
+        ...(isMac
+          ? []
+          : [
+              { type: "separator" },
+              {
+                label: "About Inkling",
+                click: () =>
+                  dialog.showMessageBox(mainWindow, {
+                    type: "info",
+                    title: "About Inkling",
+                    message: `Inkling ${app.getVersion()}`,
+                    detail: "You write the paper. It helps you think.\n\nElectron " + process.versions.electron,
+                  }),
+              },
+            ]),
       ],
     },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
+// ---- the page's desktop calls (electron/preload.cjs) ----
+
+/** @type {null | typeof import("./updater.mjs")} */
+let updates = null;
+
+function bridge() {
+  const guard = (fn) => (e, ...args) => {
+    if (!trusted(e.senderFrame?.url ?? "")) throw new Error("not allowed");
+    return fn(e, ...args);
+  };
+  // Saves the paper as a PDF, using the page's print layout.
+  ipcMain.handle(
+    "pdf:save",
+    guard(async (e, name) => {
+      const win = BrowserWindow.fromWebContents(e.sender);
+      const safe = String(name || "paper").replace(/[\\/:*?"<>|]+/g, "").slice(0, 80) || "paper";
+      const r = await dialog.showSaveDialog(win, {
+        title: "Save as PDF",
+        defaultPath: path.join(app.getPath("documents"), `${safe}.pdf`),
+        filters: [{ name: "PDF", extensions: ["pdf"] }],
+      });
+      if (r.canceled || !r.filePath) return null;
+      const pdf = await e.sender.printToPDF({ printBackground: false, preferCSSPageSize: true });
+      writeFileSync(r.filePath, pdf);
+      return r.filePath;
+    }),
+  );
+  ipcMain.handle(
+    "file:show",
+    guard((_e, file) => {
+      if (typeof file === "string" && existsSync(file)) shell.showItemInFolder(file);
+    }),
+  );
+  ipcMain.handle(
+    "theme:set",
+    guard((_e, theme) => {
+      nativeTheme.themeSource = theme === "light" || theme === "dark" ? theme : "system";
+    }),
+  );
+}
+
 async function start() {
+  bridge();
+  try {
+    // Bundled by scripts/build-electron.mjs (it carries electron-updater with it).
+    updates = await import(pathToUrl(path.join(root, "electron-dist", "updater.mjs")));
+    updates.setUpUpdates(trusted);
+  } catch (err) {
+    console.error("Updates are off:", err);
+  }
   buildMenu();
   try {
     await startServer();
   } catch (err) {
-    dialog.showErrorBox("Paper Editor couldn't start", `${err instanceof Error ? err.message : err}`);
+    dialog.showErrorBox("Inkling couldn't start", `${err instanceof Error ? err.message : err}`);
     app.quit();
     return;
   }

@@ -9,6 +9,7 @@
 
 import { execFileSync, spawn } from "node:child_process";
 import { mkdir, readdir, readFile, stat } from "node:fs/promises";
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import type { Context, Hono, Next } from "hono";
@@ -54,7 +55,12 @@ function documentsFolder(): string {
 }
 
 /** Where new papers' folders go unless the writer picks another place. */
-export const SOURCES_ROOT = process.env.SOURCES_ROOT || path.join(documentsFolder(), "Paper Editor Sources");
+/** Where new papers' sources folders go. A folder from before the rename (Paper Editor) is kept. */
+export const SOURCES_ROOT =
+  process.env.SOURCES_ROOT ||
+  (existsSync(path.join(documentsFolder(), "Paper Editor Sources"))
+    ? path.join(documentsFolder(), "Paper Editor Sources")
+    : path.join(documentsFolder(), "Inkling Sources"));
 
 export type FolderFile = { name: string; size: number; mtimeMs: number };
 

@@ -20,6 +20,7 @@ describe("view", () => {
   it("repairs a stored view", () => {
     expect(normalizeView(null)).toEqual(DEFAULT_VIEW);
     expect(normalizeView({ zoom: 9, textSize: "x", chatWidth: 10, panelWidth: 5000, indentAll: true })).toEqual({
+      ...DEFAULT_VIEW,
       zoom: 2,
       textSize: DEFAULT_VIEW.textSize,
       chatWidth: 260,
@@ -58,5 +59,12 @@ describe("nextIndent", () => {
   });
   it("skips the first-line step when every paragraph is indented already", () => {
     expect(nextIndent(none, 1, true)).toEqual({ firstLine: false, indent: 1 });
+  });
+
+  it("keeps known appearance choices and drops unknown ones", () => {
+    const v = normalizeView({ theme: "dark", font: "times", spacing: "double", sheet: false, toolbar: false });
+    expect(v).toMatchObject({ theme: "dark", font: "times", spacing: "double", sheet: false, toolbar: false });
+    const bad = normalizeView({ theme: "purple", font: "comic", spacing: 3, sheet: "yes" });
+    expect(bad).toMatchObject({ theme: "system", font: "book", spacing: "comfortable", sheet: true, toolbar: true });
   });
 });

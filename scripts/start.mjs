@@ -1,6 +1,6 @@
 // One-step start: installs what's needed the first time, builds the app when
 // its code has changed, runs it on one port and opens it in the browser.
-// Used by "Start Paper Editor" (Windows), "Start Paper Editor.command" (Mac),
+// Used by "Start Inkling.bat" (Windows), "Start Inkling.command" (Mac),
 // start.sh (Linux) and `npm start`. Plain JavaScript, no dependencies.
 
 import { spawn, spawnSync } from "node:child_process";
@@ -21,7 +21,7 @@ function fail(msg) {
 // ---- Node version: Vite needs 20.19+ or 22.12+.
 const [major, minor] = process.versions.node.split(".").map(Number);
 if (major < 20 || (major === 20 && minor < 19) || (major === 22 && minor < 12) || major === 21) {
-  fail(`Paper Editor needs Node.js 22 or newer (this is ${process.versions.node}). Get the LTS version from https://nodejs.org and try again.`);
+  fail(`Inkling needs Node.js 22 or newer (this is ${process.versions.node}). Get the LTS version from https://nodejs.org and try again.`);
 }
 
 /** Runs a command and stops here if it fails. A string runs through the shell (npm is a .cmd file on Windows). */
@@ -92,12 +92,12 @@ for (; port < basePort + (strict ? 1 : 20); port++) {
   if (h !== "other" && h.ok && h.app) {
     // Ours, from an earlier start. Up to date: just open it.
     if (h.app.startedAt >= codeTime) {
-      say(`Paper Editor is already running: opening http://localhost:${port}`);
+      say(`Inkling is already running: opening http://localhost:${port}`);
       openBrowser(`http://localhost:${port}`);
       process.exit(0);
     }
     // Older than the code: stop it and start the new version here.
-    say("Restarting Paper Editor with the newer version…");
+    say("Restarting Inkling with the newer version…");
     try {
       process.kill(h.app.pid);
     } catch {
