@@ -4,6 +4,7 @@ import { useMemo, useRef, useState, useEffect } from "react";
 import type { Settings } from "../types";
 import { ACTIONS, keysFor, matches, type ActionId } from "../lib/actions";
 import { useFocusTrap } from "./useFocusTrap";
+import { named } from "../lib/me";
 import { Icon } from "./Icon";
 
 export function CommandPalette({
@@ -77,7 +78,7 @@ export function CommandPalette({
               data-testid="palette-item"
             >
               <span className="palette-icon">{a.icon && <Icon name={a.icon} size={16} />}</span>
-              <span className="palette-label">{a.label}</span>
+              <span className="palette-label">{named(a.label)}</span>
               <span className="palette-group">{a.group}</span>
               {keysFor(a.id, settings) && <kbd className="palette-keys">{keysFor(a.id, settings)}</kbd>}
             </li>

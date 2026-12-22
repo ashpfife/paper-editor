@@ -3,7 +3,10 @@
 
 import {
   GIVE_UP_MS,
+  type ChatCall,
+  type ChatEvent,
   type ChatRequest,
+  type InkyRequest,
   type CoverageRequest,
   type CoverageResponse,
   type Endpoint,
@@ -18,6 +21,8 @@ import {
   type WordsResponse,
   type SetupRequest,
   type SetupResponse,
+  type PlanRequest,
+  type PlanResponse,
   type SourceRequest,
   type SourceResponse,
   type SourcePoolRequest,
@@ -33,7 +38,7 @@ import {
   type AiCheck,
 } from "../../shared/api";
 
-export type ApiResult<T> = { ok: true; data: T } | { ok: false; reason: "timeout" | "error" | "aborted" };
+export type ApiResult<T> = { ok: true; data: T } | { ok: false; reason: "timeout" | "error" | "aborted" | "pdf" };
 
 async function post<T>(endpoint: Endpoint, body: unknown, signal?: AbortSignal): Promise<ApiResult<T>> {
   const ctrl = new AbortController();
@@ -51,7 +56,7 @@ async function post<T>(endpoint: Endpoint, body: unknown, signal?: AbortSignal):
       body: JSON.stringify(body),
       signal: ctrl.signal,
     });
-    if (!res.ok || res.status === 204) return { ok: false, reason: res.status === 504 ? "timeout" : "error" };
+    if (!res.ok || res.status === 204) return { ok: false, reason: res.status === 504 ? "timeout" : res.status === 415 ? "pdf" : "error" };
     return { ok: true, data: (await res.json()) as T };
   } catch {
     if (timedOut) return { ok: false, reason: "timeout" };
@@ -92,41 +97,62 @@ export const coverage = (req: CoverageRequest, signal?: AbortSignal) => post<Cov
 export const words = (req: WordsRequest, signal?: AbortSignal) => post<WordsResponse>("words", req, signal);
 export const proofread = (req: ProofreadRequest, signal?: AbortSignal) => post<ProofreadResponse>("proofread", req, signal);
 export const setup = (req: SetupRequest, signal?: AbortSignal) => post<SetupResponse>("setup", req, signal);
+/** Sorts a plan in any form into the paper's fields. */
+export const plan = (req: PlanRequest, signal?: AbortSignal) => post<PlanResponse>("plan", req, signal);
 export const source = (req: SourceRequest, signal?: AbortSignal) => post<SourceResponse>("source", req, signal);
 /** Reading, stage one: the whole source, once. */
 export const sourcePool = (req: SourcePoolRequest, signal?: AbortSignal) => post<SourcePoolResponse>("source-pool", req, signal);
 /** Reading, stage two: the pool's best passages for this thesis. */
 export const sourceRank = (req: SourceRankRequest, signal?: AbortSignal) => post<SourceRankResponse>("source-rank", req, signal);
 
-// ---- chat (streams the reply as plain text)
+// ---- chat (streams the reply, one event a line)
 
-/**
- * Sends the conversation and calls `onText` with each piece of the reply as it
- * arrives. Resolves when the reply ends; never throws.
- */
-export async function chat(
-  req: ChatRequest,
-  onText: (piece: string) => void,
-  signal: AbortSignal,
-): Promise<"done" | "error" | "aborted"> {
+export type ChatOutcome =
+  | { kind: "done" }
+  | { kind: "aborted" }
+  /** `why` is for the writer. */
+  | { kind: "error"; why: string }
+  | { kind: "calls"; content: unknown[]; calls: ChatCall[] };
+
+const NO_SERVER =
+  import.meta.env.MODE === "site"
+    ? "Couldn't reach the model. Check your connection, then try again."
+    : "Couldn't reach the model. Check that Inkling's server is running, then try again.";
+
+/** Sends the conversation and passes on the reply as it arrives. Never throws. */
+export async function chat(req: ChatRequest | InkyRequest, on: { text(piece: string): void; tool(name: string): void }, signal: AbortSignal, to: "chat" | "inky" = "chat"): Promise<ChatOutcome> {
+  let outcome: ChatOutcome = { kind: "done" };
+  const take = (line: string) => {
+    if (!line.trim()) return;
+    const e = JSON.parse(line) as ChatEvent;
+    if (e.t === "text") on.text(e.v);
+    else if (e.t === "tool") on.tool(e.name);
+    else if (e.t === "calls") outcome = { kind: "calls", content: e.content, calls: e.calls };
+    else outcome = { kind: "error", why: e.v };
+  };
   try {
-    const res = await fetch("/api/chat", {
+    const res = await fetch(`/api/${to}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(req),
       signal,
     });
-    if (!res.ok || !res.body) return "error";
+    if (!res.ok || !res.body) return { kind: "error", why: NO_SERVER };
     const reader = res.body.getReader();
     const dec = new TextDecoder();
+    let rest = "";
     for (;;) {
       const { done, value } = await reader.read();
+      rest += dec.decode(value, { stream: !done });
+      const lines = rest.split("\n");
+      rest = lines.pop()!;
+      lines.forEach(take);
       if (done) break;
-      onText(dec.decode(value, { stream: true }));
     }
-    return "done";
+    take(rest);
+    return outcome;
   } catch {
-    return signal.aborted ? "aborted" : "error";
+    return signal.aborted ? { kind: "aborted" } : { kind: "error", why: NO_SERVER };
   }
 }
 
@@ -158,7 +184,8 @@ export async function listFolder(path: string, create = false): Promise<{ files:
   const r = await folderPost("list", { path, create });
   if (!r) return { error: "The app's server isn't running." };
   const data = await r.json().catch(() => ({ error: "The folder couldn't be listed." }));
-  return r.ok ? { files: data.files as FolderFile[] } : { error: String(data.error) };
+  // A reply cut short (the page reloading) has no files in it: not an empty folder.
+  return r.ok && Array.isArray(data.files) ? { files: data.files as FolderFile[] } : { error: String(data.error) };
 }
 
 export async function folderFile(path: string, f: FolderFile): Promise<File | null> {

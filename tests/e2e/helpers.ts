@@ -3,6 +3,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
 import { API_PORT } from "../../playwright.config";
+import { PROVIDERS } from "../../shared/providers";
 
 let server: ChildProcess | null = null;
 
@@ -17,8 +18,11 @@ export async function startServer() {
       ...process.env,
       AI_MODE: "mock",
       API_PORT: String(API_PORT),
-      ANTHROPIC_API_KEY: "",
+      // No key of any provider, whatever this computer has.
+      ...Object.fromEntries(PROVIDERS.flatMap((p) => (p.env ? [[p.env, ""]] : []))),
       SOURCES_ROOT,
+      // Never the real website.
+      INKLING_SITE: "http://127.0.0.1:9",
       // Never the real saved key and models.
       PAPER_EDITOR_CONFIG: path.join(SOURCES_ROOT, "settings.json"),
     },

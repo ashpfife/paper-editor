@@ -1,11 +1,13 @@
 // IndexedDB for documents and the usage log; localStorage for settings.
 
 import { openDB, type DBSchema, type IDBPDatabase } from "idb";
-import type { Doc, LogEvent, Settings, Source, Version } from "../types";
-import type { ChatMessage } from "../../shared/api";
+import type { ChatThread, Doc, LogEvent, Settings, Source, Version } from "../types";
+import type { RecordKind } from "../../shared/account";
 import { COMMANDS, defaultSettings, validateSettings } from "../commands/registry";
 import { normalizePlan } from "../editor/paragraphs";
 import { toDrop } from "./versions";
+import { databaseName, mark, type Touched } from "./marks";
+import { same, type ChatRecord } from "./syncRules";
 
 /** Docs saved before the plan had idea / goal / info boxes get the new shape. */
 const upgradeDoc = (d: Doc): Doc => (d.plan ? { ...d, plan: normalizePlan(d.plan) } : d);
@@ -15,8 +17,8 @@ interface PaperDB extends DBSchema {
   log: { key: number; value: LogEvent };
   // Kept apart from docs: source text can be large, and autosave shouldn't rewrite it.
   sources: { key: string; value: Source; indexes: { docId: string } };
-  /** Each paper's chat, keyed by doc id. */
-  chats: { key: string; value: { docId: string; messages: ChatMessage[] } };
+  /** Each paper's chats, keyed by doc id. `messages` is the one conversation older versions kept; they still read it. */
+  chats: { key: string; value: ChatRecord };
   /** Earlier versions of each paper. */
   versions: { key: string; value: Version; indexes: { docId: string } };
 }
@@ -29,7 +31,7 @@ export const dbBlocked = { value: false, listeners: new Set<() => void>() };
 
 let dbPromise: Promise<IDBPDatabase<PaperDB>> | null = null;
 function db() {
-  dbPromise ??= openDB<PaperDB>("paper-editor", 4, {
+  dbPromise ??= openDB<PaperDB>(databaseName(), 4, {
     blocked() {
       dbBlocked.value = true;
       dbBlocked.listeners.forEach((f) => f());
@@ -59,12 +61,22 @@ function db() {
   return dbPromise;
 }
 
-export async function getChat(docId: string): Promise<ChatMessage[]> {
-  return (await (await db()).get("chats", docId))?.messages ?? [];
+/** A paper's chats, newest first, and which are showing. */
+export async function getChats(docId: string): Promise<{ threads: ChatThread[]; open: string[] }> {
+  const r = await (await db()).get("chats", docId);
+  const threads = r?.threads ?? (r?.messages.length ? [{ id: "first", messages: r.messages, at: 0 }] : []);
+  return { threads, open: (r?.open ?? []).filter((id) => threads.some((t) => t.id === id)) };
 }
 
-export async function putChat(docId: string, messages: ChatMessage[]): Promise<void> {
-  await (await db()).put("chats", { docId, messages });
+export async function putChats(docId: string, threads: ChatThread[], open: string[]): Promise<void> {
+  const kept = threads.filter((t) => t.messages.length);
+  const messages = (kept[0]?.messages ?? []).map(({ role, content }) => ({ role, content }));
+  const next = { docId, messages, threads: kept, open };
+  const tx = (await db()).transaction("chats", "readwrite");
+  const was = await tx.store.get(docId);
+  await tx.store.put(next);
+  await tx.done;
+  if (was ? !same("chat", was, next) : kept.length) await mark({ kind: "chat", id: docId, doc: docId });
 }
 
 export async function listSources(docId: string): Promise<Source[]> {
@@ -72,14 +84,29 @@ export async function listSources(docId: string): Promise<Source[]> {
   return all.sort((a, b) => a.addedAt - b.addedAt);
 }
 export async function putSource(s: Source): Promise<void> {
-  await (await db()).put("sources", s);
+  const tx = (await db()).transaction("sources", "readwrite");
+  const was = await tx.store.get(s.id);
+  await tx.store.put(s);
+  await tx.done;
+  const newMedia = s.media && was?.media?.data !== s.media.data;
+  await mark({ kind: "source", id: s.id, doc: s.docId }, ...(newMedia ? [{ kind: "media" as const, id: s.id, doc: s.docId }] : []));
 }
 export async function getSource(id: string): Promise<Source | undefined> {
   return (await db()).get("sources", id);
 }
 export async function deleteSource(id: string): Promise<void> {
-  await (await db()).delete("sources", id);
+  const d = await db();
+  const was = await d.get("sources", id);
+  await d.delete("sources", id);
+  if (was) await mark(...goneParts([was], []));
 }
+const goneParts = (sources: Source[], versions: Version[]): Touched[] => [
+  ...sources.flatMap((s): Touched[] => [
+    { kind: "source", id: s.id, doc: s.docId, gone: true },
+    ...(s.media ? [{ kind: "media" as const, id: s.id, doc: s.docId, gone: true }] : []),
+  ]),
+  ...versions.filter((v) => v.reason === "named").map((v): Touched => ({ kind: "version", id: v.id, doc: v.docId, gone: true })),
+];
 
 /** A paper's earlier versions, newest first. */
 export async function listVersions(docId: string): Promise<Version[]> {
@@ -90,14 +117,21 @@ export async function addVersion(v: Omit<Version, "id" | "size">): Promise<Versi
   const full: Version = { ...v, id: crypto.randomUUID(), size: JSON.stringify(v.content ?? null).length };
   const d = await db();
   await d.put("versions", full);
+  if (full.reason === "named") await mark({ kind: "version", id: full.id, doc: full.docId });
   for (const id of toDrop(await listVersions(v.docId), v.at)) await d.delete("versions", id);
   return full;
 }
 export async function putVersion(v: Version): Promise<void> {
-  await (await db()).put("versions", v);
+  const d = await db();
+  const was = await d.get("versions", v.id);
+  await d.put("versions", v);
+  if (v.reason === "named" || was?.reason === "named") await mark({ kind: "version", id: v.id, doc: v.docId, gone: v.reason !== "named" });
 }
 export async function deleteVersion(id: string): Promise<void> {
-  await (await db()).delete("versions", id);
+  const d = await db();
+  const was = await d.get("versions", id);
+  await d.delete("versions", id);
+  if (was) await mark(...goneParts([], [was]));
 }
 
 export async function listDocs(): Promise<Doc[]> {
@@ -109,7 +143,45 @@ export async function getDoc(id: string): Promise<Doc | undefined> {
   return d && upgradeDoc(d);
 }
 export async function putDoc(doc: Doc): Promise<void> {
-  await (await db()).put("docs", doc);
+  const tx = (await db()).transaction("docs", "readwrite");
+  const was = await tx.store.get(doc.id);
+  // Looking at a paper isn't changing it: it keeps the time it was last changed,
+  // which decides between two devices.
+  const changed = !was || !same("doc", was, doc);
+  await tx.store.put(changed ? doc : { ...doc, updatedAt: was.updatedAt });
+  await tx.done;
+  if (changed) await mark({ kind: "doc", id: doc.id, doc: doc.id });
+}
+
+// ---- for sync.ts: records as they are, without noting them as changes made here ----
+
+const STORES = { doc: "docs", source: "sources", chat: "chats", version: "versions" } as const;
+export async function readRecord(kind: RecordKind, id: string): Promise<unknown> {
+  return kind === "media" ? undefined : (await db()).get(STORES[kind], id);
+}
+/** Replaces a record (or deletes it), if it's still `was`. */
+export async function swapRecord(kind: Exclude<RecordKind, "media">, id: string, was: unknown, next: unknown): Promise<boolean> {
+  const tx = (await db()).transaction(STORES[kind], "readwrite");
+  const cur: unknown = await tx.store.get(id);
+  const ok = JSON.stringify(cur) === JSON.stringify(was);
+  if (ok && next === undefined) await tx.store.delete(id);
+  else if (ok) await tx.store.put(next as Doc & Source & ChatRecord & Version);
+  await tx.done;
+  return ok;
+}
+/** Everything here that an account keeps, or all that belongs to one paper. */
+export async function listRecords(docId?: string): Promise<Touched[]> {
+  const d = await db();
+  const all = [
+    ...(await d.getAll("docs")).map((x): Touched => ({ kind: "doc", id: x.id, doc: x.id })),
+    ...(await d.getAll("sources")).flatMap((x): Touched[] => [
+      { kind: "source", id: x.id, doc: x.docId },
+      ...(x.media ? [{ kind: "media" as const, id: x.id, doc: x.docId }] : []),
+    ]),
+    ...(await d.getAll("chats")).map((x): Touched => ({ kind: "chat", id: x.docId, doc: x.docId })),
+    ...(await d.getAll("versions")).filter((v) => v.reason === "named").map((x): Touched => ({ kind: "version", id: x.id, doc: x.docId })),
+  ];
+  return docId ? all.filter((x) => x.doc === docId) : all;
 }
 
 export async function appendLog(e: LogEvent): Promise<void> {
@@ -181,7 +253,7 @@ export type Backup = {
   exportedAt: number;
   docs: Doc[];
   sources: Source[];
-  chats: { docId: string; messages: ChatMessage[] }[];
+  chats: ChatRecord[];
   /** The versions you named. */
   versions?: Version[];
 };
@@ -236,11 +308,12 @@ export async function importAll(raw: unknown): Promise<{ added: number; updated:
     if (v && taken.has(v.docId)) await tx.objectStore("versions").put(v);
   }
   await tx.done;
+  for (const id of taken) await mark(...(await listRecords(id)));
   return { added, updated, kept };
 }
 
 /** Everything a deleted paper had, so "Undo" can put it back. */
-export type DeletedPaper = { doc: Doc; sources: Source[]; chat: ChatMessage[]; versions: Version[] };
+export type DeletedPaper = { doc: Doc; sources: Source[]; chat?: ChatRecord; versions: Version[] };
 
 /** Deletes a paper with its sources, chat and versions. Resolves to what was removed. */
 export async function deleteDoc(id: string): Promise<DeletedPaper | null> {
@@ -252,7 +325,7 @@ export async function deleteDoc(id: string): Promise<DeletedPaper | null> {
     return null;
   }
   const sources = await tx.objectStore("sources").index("docId").getAll(id);
-  const chat = (await tx.objectStore("chats").get(id))?.messages ?? [];
+  const chat = await tx.objectStore("chats").get(id);
   await tx.objectStore("docs").delete(id);
   for (const s of sources) await tx.objectStore("sources").delete(s.id);
   await tx.objectStore("chats").delete(id);
@@ -260,6 +333,7 @@ export async function deleteDoc(id: string): Promise<DeletedPaper | null> {
   for (const v of versions) await tx.objectStore("versions").delete(v.id);
   await tx.done;
   if (getLastDocId() === id) localStorage.removeItem(LAST_DOC_KEY);
+  await mark({ kind: "doc", id, doc: id, gone: true }, ...goneParts(sources, versions), ...(chat ? [{ kind: "chat" as const, id, doc: id, gone: true }] : []));
   return { doc, sources, chat, versions };
 }
 
@@ -270,8 +344,9 @@ export async function restoreDeleted(p: DeletedPaper): Promise<void> {
   await tx.objectStore("docs").put(p.doc);
   for (const v of p.versions) await tx.objectStore("versions").put(v);
   for (const s of p.sources) await tx.objectStore("sources").put(s);
-  if (p.chat.length) await tx.objectStore("chats").put({ docId: p.doc.id, messages: p.chat });
+  if (p.chat) await tx.objectStore("chats").put(p.chat);
   await tx.done;
+  await mark(...(await listRecords(p.doc.id)));
 }
 
 /** Editor content with its citations pointed at other sources. */
@@ -306,5 +381,6 @@ export async function duplicateDoc(id: string): Promise<Doc | null> {
   await tx.objectStore("docs").put(copy);
   for (const s of sources) await tx.objectStore("sources").put({ ...s, id: ids.get(s.id)!, docId: copy.id });
   await tx.done;
+  await mark(...(await listRecords(copy.id)));
   return copy;
 }

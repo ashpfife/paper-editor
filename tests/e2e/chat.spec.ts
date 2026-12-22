@@ -1,7 +1,7 @@
 // The chat on the left, keyboard only, in demo mode: |c opens it with the
 // cursor in it, a message goes out with the whole paper (setup, draft, every
 // source in full), the reply streams in, Esc goes back to the draft and twice
-// hides it, the chat is kept per paper across reloads, Ctrl+L clears it.
+// hides it, the chat is kept per paper across reloads, Ctrl+L starts a new one.
 
 import { test, expect, type Page } from "@playwright/test";
 import path from "node:path";
@@ -93,11 +93,18 @@ test("chat about the paper", async ({ page }) => {
   await expect(page.getByTestId("chat-user")).toHaveCount(2);
   await expect(page.getByTestId("chat-assistant")).toHaveCount(2);
 
-  // Ctrl+L starts over.
+  // Ctrl+L starts a new chat; the old one is still in the list, after a reload too.
   await page.keyboard.press("Control+l");
   await expect(page.getByTestId("chat-user")).toHaveCount(0);
+  await page.keyboard.type("What next?");
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("chat-assistant")).toContainText("Add an API key", { timeout: 10_000 });
   await page.reload();
   await expect.poll(() => editorFocused(page)).toBe(true);
   await page.keyboard.type("|c");
-  await expect(page.getByTestId("chat-user")).toHaveCount(0);
+  await expect(page.getByTestId("chat-user")).toHaveText("What next?");
+  await page.getByTestId("chat-menu").click();
+  await expect(page.getByTestId("chat-pick")).toHaveCount(2);
+  await page.getByTestId("chat-pick").nth(1).click();
+  await expect(page.getByTestId("chat-user")).toHaveCount(2);
 });

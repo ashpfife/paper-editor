@@ -1,10 +1,12 @@
-// Bring in a plan made with another AI: copy a prompt for it, then drop, pick
-// or paste what it gives back, see what was found, and fill in the paper.
+// Bring in a plan made elsewhere, in any form: paste it, drop it or pick the
+// file. One in Inkling's own layout is read at once; anything else, the AI sorts
+// into the fields. Nothing changes until the writer has seen what was found.
 
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Doc } from "../types";
-import { paragraphTypeLabel } from "../../shared/api";
-import { PLAN_FILE_NAME, planPrompt, readPlan, type PlanFile } from "../../shared/planFile";
+import { MAX_PLAN_CHARS, paragraphTypeLabel } from "../../shared/api";
+import { isPlanFile, PLAN_FILE_NAME, planPrompt, readPlan, type PlanFile } from "../../shared/planFile";
+import * as api from "../lib/api";
 import { modeOf } from "../../shared/modes";
 import { planFileText } from "../lib/planImport";
 import { isBlank } from "../editor/paragraphs";
@@ -17,21 +19,50 @@ type Part = Exclude<keyof PlanFile, "mode">;
 
 export function PlanImport({ doc, text, onApply, onClose }: { doc: Doc; text?: string; onApply: (p: PlanParts) => void; onClose: () => void }) {
   const [found, setFound] = useState<PlanFile | null>(() => (text ? readPlan(text) : null));
+  /** What was pasted or read from a file. */
+  const [raw, setRaw] = useState(text ?? "");
+  /** The AI is sorting it. */
+  const [sorting, setSorting] = useState<AbortController | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [showPrompt, setShowPrompt] = useState(false);
   const [dropping, setDropping] = useState(false);
   const [off, setOff] = useState<Set<Part>>(new Set());
   const fileRef = useRef<HTMLInputElement>(null);
-  const copyRef = useRef<HTMLButtonElement>(null);
+  const pasteRef = useRef<HTMLTextAreaElement>(null);
   const applyRef = useRef<HTMLButtonElement>(null);
-  const ref = useFocusTrap<HTMLDivElement>(onClose, () => applyRef.current ?? copyRef.current);
+  const ref = useFocusTrap<HTMLDivElement>(onClose, () => applyRef.current ?? pasteRef.current);
+  useEffect(() => () => sorting?.abort(), [sorting]);
 
-  const take = (raw: string) => {
-    const p = readPlan(raw);
+  const show = (p: PlanFile) => {
     setFound(p);
     setOff(new Set());
-    setError(p ? null : "There's no thesis or paragraph plan in that. Give the AI the prompt from step 1, then bring its answer here.");
+    setError(null);
+  };
+  /** Its own layout, or close to it, needs no AI. */
+  const take = (t: string) => {
+    setRaw(t);
+    setError(null);
+    const p = readPlan(t);
+    if (p && (isPlanFile(t) || p.paragraphs.filter((x) => x.idea || x.info).length > 1)) show(p);
+  };
+  const sort = async () => {
+    const t = raw.trim();
+    if (!t) return;
+    if (t.length > MAX_PLAN_CHARS) return setError("That's too long to be a plan. Paste only the part that plans the paper.");
+    const ctrl = new AbortController();
+    setSorting(ctrl);
+    setError(null);
+    const r = await api.plan({ text: t, mode: doc.mode }, ctrl.signal);
+    if (ctrl.signal.aborted && !r.ok) return setSorting(null);
+    setSorting(null);
+    if (r.ok && r.data) return show(r.data);
+    // Without the AI, what can be read from it by itself.
+    const p = readPlan(t);
+    if (p) {
+      show(p);
+      setError("The AI couldn't be reached, so this is only what could be read without it. Check it before you use it.");
+    } else setError(!r.ok && r.reason === "timeout" ? "That took too long. Try again." : "The AI couldn't make a plan of that. Check your key in Settings, under AI, or try again.");
   };
   useLayoutEffect(() => {
     if (found) applyRef.current?.focus();
@@ -52,7 +83,7 @@ export function PlanImport({ doc, text, onApply, onClose }: { doc: Doc; text?: s
       setCopied(true);
     } catch {
       setShowPrompt(true);
-      setError("The prompt couldn't be copied. Select it below and copy it yourself.");
+      setError("The prompt couldn't be copied. Select it above and copy it yourself.");
     }
   };
 
@@ -114,43 +145,63 @@ export function PlanImport({ doc, text, onApply, onClose }: { doc: Doc; text?: s
         }}
       >
         <h1>Bring in a plan</h1>
-        <p className="muted">Planned the paper with another AI? Bring your {m.thesis.short} and paragraph plans over from there.</p>
+        {!found && <p className="muted">Notes, an outline, a chat with another AI: any form will do. Inkling sorts it into your {m.thesis.short} and paragraph plans, in your words, and shows you first.</p>}
 
         {!found && (
-          <ol className="import-steps">
-            <li>
-              <span className="step-num">1</span>
-              <div>
-                <strong>Give it this prompt</strong>
-                <p>Paste it into the same chat you planned in. It asks for your plan as a file, and not to add anything new.</p>
-                <button ref={copyRef} type="button" className="btn btn-primary" onClick={() => void copy()} data-testid="plan-copy-prompt">
-                  <Icon name={copied ? "check" : "copy"} size={16} /> {copied ? "Copied" : "Copy the prompt"}
-                </button>{" "}
-                <button type="button" className="link-btn" aria-expanded={showPrompt} onClick={() => setShowPrompt((s) => !s)}>
-                  {showPrompt ? "Hide it" : "Read it first"}
+          <>
+            <textarea
+              ref={pasteRef}
+              className="import-paste"
+              rows={8}
+              value={raw}
+              readOnly={!!sorting}
+              placeholder="Paste your plan here, or drop a file"
+              aria-label="Your plan"
+              data-testid="plan-paste"
+              onChange={(e) => {
+                const t = e.target.value;
+                // Pasted, not typed: it may be in the layout already.
+                if (t.length - raw.length > 30) take(t);
+                else setRaw(t);
+              }}
+              onKeyDown={(e) => {
+                if (e.key !== "Enter" || !(e.ctrlKey || e.metaKey)) return;
+                e.preventDefault();
+                void sort();
+              }}
+            />
+            <div className="import-row">
+              <button type="button" className="btn" onClick={() => fileRef.current?.click()} disabled={!!sorting} data-testid="plan-choose">
+                <Icon name="open" size={16} /> Choose a file
+              </button>
+              <span className="grow" />
+              {sorting ? (
+                <>
+                  <span className="muted" role="status">
+                    Sorting your plan…
+                  </span>
+                  <button type="button" className="btn btn-ghost" onClick={() => sorting.abort()}>
+                    Stop
+                  </button>
+                </>
+              ) : (
+                <button type="button" className="btn btn-primary" onClick={() => void sort()} disabled={!raw.trim()} title="Ctrl+Enter" data-testid="plan-sort">
+                  <Icon name="spark" size={16} /> Fill in the fields
                 </button>
-                {showPrompt && <pre className="import-prompt" tabIndex={0}>{prompt}</pre>}
-              </div>
-            </li>
-            <li>
-              <span className="step-num">2</span>
-              <div>
-                <strong>Bring back what it gives you</strong>
-                <p>Drop {PLAN_FILE_NAME} here, choose it, or paste the answer.</p>
-                <button type="button" className="btn" onClick={() => fileRef.current?.click()} data-testid="plan-choose">
-                  <Icon name="open" size={16} /> Choose the file
-                </button>
-                <textarea
-                  rows={3}
-                  value=""
-                  placeholder="Or paste its answer here"
-                  aria-label="Paste the plan"
-                  data-testid="plan-paste"
-                  onChange={(e) => e.target.value.trim() && take(e.target.value)}
-                />
-              </div>
-            </li>
-          </ol>
+              )}
+            </div>
+            <details className="import-other">
+              <summary>Planned it in another AI? Have it write the plan in Inkling's layout</summary>
+              <p>Paste this prompt into the chat you planned in, then bring back {PLAN_FILE_NAME} or its answer. It asks for your plan only, and nothing new.</p>
+              <button type="button" className="btn" onClick={() => void copy()} data-testid="plan-copy-prompt">
+                <Icon name={copied ? "check" : "copy"} size={16} /> {copied ? "Copied" : "Copy the prompt"}
+              </button>{" "}
+              <button type="button" className="link-btn" aria-expanded={showPrompt} onClick={() => setShowPrompt((s) => !s)}>
+                {showPrompt ? "Hide it" : "Read it first"}
+              </button>
+              {showPrompt && <pre className="import-prompt" tabIndex={0}>{prompt}</pre>}
+            </details>
+          </>
         )}
         {error && (
           <p className="error" role="alert" data-testid="plan-import-error">
@@ -190,7 +241,7 @@ export function PlanImport({ doc, text, onApply, onClose }: { doc: Doc; text?: s
         <div className="cf-actions">
           {found && (
             <button type="button" className="btn btn-ghost" onClick={() => setFound(null)}>
-              Use a different one
+              Back to the text
             </button>
           )}
           <button type="button" className="btn btn-ghost" onClick={onClose}>

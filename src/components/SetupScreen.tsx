@@ -1,9 +1,13 @@
 import { useRef, useState } from "react";
+import type { JSONContent } from "@tiptap/react";
 import type { Doc } from "../types";
 import { FEATURES, featuresOf, modeOf, MODES, type Feature, type WritingMode } from "../../shared/modes";
 import { ACCEPT } from "../lib/extract";
+import { IS_SITE } from "../lib/account";
 import { useFocusTrap } from "./useFocusTrap";
 import { Icon } from "./Icon";
+import { AskBox } from "./AskBox";
+import { PAPER_ACCEPT } from "../lib/openPaper";
 
 export type SetupInput = {
   assignment: string;
@@ -12,7 +16,10 @@ export type SetupInput = {
   sourceFolder: string;
   mode: WritingMode;
   features?: Partial<Record<Feature, boolean>>;
+  /** Writing brought in from a file, for the page of a new paper. */
+  page?: PageFile;
 };
+export type PageFile = { name: string; content: JSONContent; words: number };
 
 /**
  * What the paper is about. The kind of writing decides which boxes there are
@@ -25,9 +32,12 @@ export function SetupScreen({
   sourceNames,
   opening,
   suggestedFolder,
+  own,
   onAddFiles,
   onSubmit,
   onImport,
+  onReadPage,
+  onAsk,
   onClose,
 }: {
   doc: Doc;
@@ -38,13 +48,22 @@ export function SetupScreen({
   opening: number;
   /** Offered as the folder for a new paper (it can arrive after the screen opens). */
   suggestedFolder?: string;
+  /** The writer's own defaults for each kind: which parts it uses. */
+  own?: Partial<Record<WritingMode, { features?: Partial<Record<Feature, boolean>> }>>;
   onAddFiles: (files: File[]) => Promise<string[]>;
   onSubmit: (s: SetupInput) => void;
   /** Opens the plan import, once what's typed here is saved. */
-  onImport: () => void;
+  onImport: (text?: string) => void;
+  /** Reads a paper's file: its writing, or its text if it's a plan. Throws with a message for the writer. */
+  onReadPage: (f: File) => Promise<PageFile | { plan: string }>;
+  /** Sends what to change to the chat, once what's typed here is saved. */
+  onAsk: (text: string) => void;
   onClose: () => void;
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
+  const pageRef = useRef<HTMLInputElement>(null);
+  const [page, setPage] = useState<PageFile | undefined>();
+  const [pageError, setPageError] = useState<string | null>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const [fileErrors, setFileErrors] = useState<string[]>([]);
   const [mode, setMode] = useState<WritingMode>(modeOf(doc.mode).id);
@@ -57,7 +76,7 @@ export function SetupScreen({
   const [folderEdit, setFolderEdit] = useState<string | null>(doc.sourceFolder ?? null);
   const m = modeOf(mode);
   const has = { assignment: !!doc.setup.assignment, sources: sourceNames.length > 0 };
-  const show = featuresOf({ mode, features: picked }, has);
+  const show = featuresOf({ mode, features: picked }, has, own?.[mode]?.features);
   const folder = folderEdit ?? (isNew && show.sources ? (suggestedFolder ?? "") : "");
   const submit = () =>
     onSubmit({
@@ -67,13 +86,26 @@ export function SetupScreen({
       sourceFolder: folder.trim().replace(/^"(.*)"$/, "$1"),
       mode,
       features: picked && Object.keys(picked).length ? picked : undefined,
+      page,
     });
+  const takePage = async (f: File) => {
+    setPageError(null);
+    try {
+      const got = await onReadPage(f);
+      if ("plan" in got) {
+        submit();
+        onImport(got.plan);
+      } else setPage(got);
+    } catch (e) {
+      setPageError((e as Error).message);
+    }
+  };
   const ref = useFocusTrap<HTMLDivElement>(isNew ? submit : onClose, () => boxRef.current?.querySelector<HTMLElement>("textarea, input") ?? null);
   const toggle = (f: Feature) =>
     setPicked((p) => {
       const next = { ...p, [f]: !show[f] };
       // Back to what the kind of writing does by itself: nothing to remember.
-      if (next[f] === featuresOf({ mode }, has)[f]) delete next[f];
+      if (next[f] === featuresOf({ mode }, has, own?.[mode]?.features)[f]) delete next[f];
       return next;
     });
 
@@ -94,21 +126,75 @@ export function SetupScreen({
         }}
       >
         <h1 id="setup-title">{isNew ? "New paper" : "Setup"}</h1>
-        <p className="muted">
-          Fill in what you have, or nothing.{" "}
-          <button
-            type="button"
-            className="link-btn"
-            tabIndex={-1}
-            onClick={() => {
-              submit();
-              onImport();
-            }}
-            data-testid="setup-import"
-          >
-            Bring in a plan from another AI
-          </button>
-        </p>
+        {isNew ? (
+          <>
+            <p className="muted">Fill in what you have, or nothing. Already started somewhere else?</p>
+            <div className="start-from">
+              <button type="button" className="own mode-card" onClick={() => pageRef.current?.click()} data-testid="setup-page">
+                <strong>
+                  <Icon name={page ? "check" : "open"} size={15} /> {page ? page.name : "Bring in your writing"}
+                </strong>
+                <span>{page ? `${page.words.toLocaleString()} words, for the page. Click to pick another file.` : "A Word, Markdown or text file goes on the page"}</span>
+              </button>
+              <button
+                type="button"
+                className="own mode-card"
+                onClick={() => {
+                  submit();
+                  onImport();
+                }}
+                data-testid="setup-import"
+              >
+                <strong>
+                  <Icon name="plan" size={15} /> Bring in a plan
+                </strong>
+                <span>Paste it in any form, and the AI fills in the fields</span>
+              </button>
+              <input
+                ref={pageRef}
+                type="file"
+                accept={PAPER_ACCEPT}
+                hidden
+                data-testid="setup-page-file"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = "";
+                  if (f) void takePage(f);
+                }}
+              />
+            </div>
+            {pageError && (
+              <p className="error" role="alert">
+                {pageError}
+              </p>
+            )}
+          </>
+        ) : (
+          <>
+            <p className="muted">
+              Fill in what you have, or nothing.{" "}
+              <button
+                type="button"
+                className="link-btn"
+                tabIndex={-1}
+                onClick={() => {
+                  submit();
+                  onImport();
+                }}
+                data-testid="setup-import"
+              >
+                Bring in a plan
+              </button>
+            </p>
+            <AskBox
+              placeholder={`Or say what to change: “sharpen my ${m.thesis.short}”`}
+              onAsk={(text) => {
+                submit();
+                onAsk(text);
+              }}
+            />
+          </>
+        )}
 
         <div className="mode-picker" role="radiogroup" aria-label="Kind of writing">
           {MODES.map((x) => (
@@ -169,19 +255,21 @@ export function SetupScreen({
           )}
           {show.sources && (
             <>
-              <label htmlFor="setup-folder">
-                Sources <span className="muted">— add files, or drop them in this folder at any time</span>
+              <label htmlFor={IS_SITE ? "setup-add-sources" : "setup-folder"}>
+                Sources {!IS_SITE && <span className="muted">— add files, or drop them in this folder at any time</span>}
               </label>
               <div className="setup-sources">
-                <input
-                  id="setup-folder"
-                  value={folder}
-                  onChange={(e) => setFolderEdit(e.target.value)}
-                  placeholder={suggestedFolder ?? "Full path of a folder"}
-                  title={folder}
-                  spellCheck={false}
-                  data-testid="setup-folder"
-                />
+                {!IS_SITE && (
+                  <input
+                    id="setup-folder"
+                    value={folder}
+                    onChange={(e) => setFolderEdit(e.target.value)}
+                    placeholder={suggestedFolder ?? "Full path of a folder"}
+                    title={folder}
+                    spellCheck={false}
+                    data-testid="setup-folder"
+                  />
+                )}
                 <button id="setup-add-sources" type="button" className="btn" onClick={() => fileRef.current?.click()} data-testid="setup-add-sources">
                   <Icon name="plus" size={14} /> Add files
                 </button>

@@ -3,6 +3,7 @@
 // here, so a label or shortcut is written once. App.tsx carries them out.
 
 import type { CommandId, Settings } from "../types";
+import { named } from "./me";
 import type { IconName } from "../components/Icon";
 import type { FormatCommand } from "../editor/formatting";
 
@@ -24,6 +25,8 @@ export type ActionId =
   | "open-file"
   | "plan-import"
   | "plan-titles"
+  | "panel-arrange"
+  | "kinds"
   | "mode"
   | "paper-format"
   | "works-cited"
@@ -60,10 +63,16 @@ export type ActionId =
   | "zoom-in"
   | "zoom-out"
   | "zoom-reset"
+  | "account"
+  | "online"
+  | "usage"
+  | "tour"
   | "updates"
   /** The toolbar's Update button: download, save, restart. */
   | "update-now"
-  | "ai-key";
+  | "ai-key"
+  | "inky-look"
+  | "requests";
 
 export type ActionGroup = "Writing help" | "Your paper" | "Format" | "Insert" | "Get it out" | "View" | "App";
 
@@ -81,7 +90,7 @@ export type ActionDef = {
 export const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 export const MOD = IS_MAC ? "⌘" : "Ctrl";
 
-export const ACTIONS: ActionDef[] = [
+const ALL: ActionDef[] = [
   { id: "synonym", label: "Synonyms or rewordings", group: "Writing help", icon: "synonym", keywords: "word thesaurus rephrase reword" },
   { id: "synonym-stronger", label: "Stronger synonyms", group: "Writing help", icon: "synonym", keywords: "more forceful" },
   { id: "synonym-weaker", label: "Weaker synonyms", group: "Writing help", icon: "synonym", keywords: "more measured softer" },
@@ -91,7 +100,7 @@ export const ACTIONS: ActionDef[] = [
   { id: "cite", label: "Cite a source or quote", group: "Writing help", icon: "cite", keywords: "citation reference mla apa chicago parenthetical" },
   { id: "revise", label: "Revise: check style and flow", group: "Writing help", icon: "revise", keywords: "edit wordy passive repeated long sentences readability clarity" },
   { id: "read-aloud", label: "Read aloud from the cursor", group: "Writing help", icon: "speak", keywords: "listen speak voice hear proofread" },
-  { id: "chat", label: "Chat about your paper", group: "Writing help", icon: "chat", keywords: "ask feedback ai claude" },
+  { id: "chat", label: "Chat about this paper", group: "Writing help", icon: "chat", keywords: "ask feedback ai claude" },
 
   { id: "setup", label: "Paper setup: assignment, thesis, points", group: "Your paper", icon: "setup", keywords: "edit thesis outline rubric premise events" },
   { id: "mode", label: "Kind of writing: essay, report, story, freeform", group: "Your paper", icon: "setup", keywords: "mode features turn on off fiction creative scientific narrative journal parts" },
@@ -104,6 +113,8 @@ export const ACTIONS: ActionDef[] = [
   { id: "versions", label: "Earlier versions", group: "Your paper", icon: "history", keywords: "history restore go back compare changes undo" },
   { id: "save-version", label: "Save this version", group: "Your paper", icon: "history", keywords: "snapshot history draft name" },
   { id: "panel", label: "Show or hide the side panel", group: "Your paper", icon: "panel", keywords: "requirements progress" },
+  { id: "panel-arrange", label: "Arrange the side panel", group: "Your paper", icon: "panel", keywords: "reorder order move hide sections" },
+  { id: "kinds", label: "Defaults for each kind of writing", group: "Your paper", icon: "settings", keywords: "essay report story freeform settings look font" },
   { id: "documents", label: "Switch paper", group: "Your paper", icon: "papers", keywords: "documents open" },
   { id: "home", label: "All papers (Home)", group: "Your paper", icon: "papers", keywords: "list delete manage" },
   { id: "open-file", label: "Open a Word, Markdown or text file", group: "Your paper", icon: "open", keywords: "import docx upload" },
@@ -178,19 +189,34 @@ export const ACTIONS: ActionDef[] = [
   { id: "zoom-out", label: "Zoom out", group: "View" },
   { id: "zoom-reset", label: "Zoom to 100%", group: "View" },
 
+  { id: "inky", label: "Ask Inky, your assistant", group: "App", icon: "spark", keywords: "help assistant ai how settings find paper" },
+  { id: "inky-look", label: "Inky's name and looks", group: "App", icon: "spark", keywords: "rename restyle color ink glasses hat animations hide character buddy" },
+  { id: "requests", label: "Request a feature or report a problem", group: "App", icon: "edit", keywords: "idea wish suggest feedback bug issue missing" },
   { id: "palette", label: "Command palette", group: "App", icon: "command", keywords: "search actions" },
   { id: "settings", label: "Settings", group: "App", icon: "settings", keywords: "preferences options keys" },
-  { id: "ai-key", label: "Add or change your API key", group: "App", icon: "settings", keywords: "anthropic claude key demo" },
+  { id: "ai-key", label: "AI provider and API key", group: "App", icon: "settings", keywords: "anthropic claude openai gpt chatgpt google gemini grok xai mistral deepseek openrouter ollama key demo model" },
   { id: "shortcuts", label: "Guide and keyboard shortcuts", group: "App", icon: "keyboard", keywords: "help how keys" },
+  { id: "tour", label: "Show me around", group: "App", icon: "spark", keywords: "inky tour walkthrough tutorial introduction guide start learn features" },
+  { id: "account", label: "Your account", group: "App", icon: "account", keywords: "sign in out log login sync password devices website" },
+  { id: "online", label: "Put papers online, or take them off", group: "App", icon: "account", keywords: "upload share sync website cloud sources private only this computer" },
+  { id: "usage", label: "Token usage", group: "App", icon: "stats", keywords: "ai tokens cost spend how much count feature share" },
   { id: "updates", label: "Check for updates", group: "App", icon: "update", keywords: "version upgrade new" },
 ];
 
-export const ACTION_BY_ID = Object.fromEntries(ACTIONS.map((a) => [a.id, a])) as Record<ActionId, ActionDef>;
+/** The website is always the newest version, and everything on it is online. */
+export const ACTIONS = import.meta.env.MODE === "site" ? ALL.filter((a) => a.id !== "updates" && a.id !== "online") : ALL;
+
+/** What also works on Home, with no paper open. */
+export const NEEDS_NO_PAPER = new Set<ActionId>(["new", "home", "open-file", "backup", "theme-light", "theme-dark", "theme-system", "update-now", "settings", "ai-key", "account", "online", "usage", "updates", "check-settings", "shortcuts", "tour", "kinds", "panel-arrange", "inky", "inky-look", "requests"]);
+
+export const ACTION_BY_ID = Object.fromEntries(ALL.map((a) => [a.id, a])) as Record<ActionId, ActionDef>;
 
 /** The keys for an action, for tooltips, the palette and the guide; "" if it has none. */
 export function keysFor(id: ActionId, s: Settings): string {
   const t = s.trigger;
   switch (id) {
+    case "inky":
+      return `${MOD}+J`;
     case "synonym":
     case "antonym":
     case "next":
@@ -289,9 +315,16 @@ export function keysFor(id: ActionId, s: Settings): string {
   }
 }
 
+/** Every command and its keys, a line each, for the AI. The ones it can run show their id. */
+export const commandLines = (s: Settings, canRun?: (id: string) => boolean) =>
+  ACTIONS.filter((a) => a.id !== "synonym-stronger" && a.id !== "synonym-weaker").map((a) => {
+    const keys = keysFor(a.id, s);
+    return `- ${canRun?.(a.id) ? `[${a.id}] ` : ""}${named(a.label)}${keys ? `: ${keys}` : ""}`;
+  });
+
 /** Does the palette's query match this action? Every word must appear somewhere. */
 export function matches(a: ActionDef, query: string): boolean {
-  const hay = `${a.label} ${a.group} ${a.keywords ?? ""}`.toLowerCase();
+  const hay = `${named(a.label)} ${a.label} ${a.group} ${a.keywords ?? ""}`.toLowerCase();
   return query
     .toLowerCase()
     .split(/\s+/)

@@ -227,7 +227,7 @@ test("acceptance script", async ({ page, context }) => {
   // 16. Export the log: one event per command used, no draft text.
   await cmd(",");
   await expect(page.getByTestId("settings-trigger")).toBeFocused();
-  for (let i = 0; i < 30; i++) {
+  for (let i = 0; i < 40; i++) {
     if (await page.getByTestId("export-log").evaluate((el) => el === document.activeElement)) break;
     await page.keyboard.press("Tab");
   }

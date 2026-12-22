@@ -7,8 +7,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Doc, Source } from "../types";
 import type { SourceDigest } from "../../shared/api";
 import type { CiteDetails } from "../../shared/cite";
+import { withEdits, type DigestEdits } from "../../shared/sources";
 import * as api from "./api";
 import * as store from "./storage";
+import { onArrived } from "./sync";
 import { extractText, fromPaste, ExtractError, type Extracted } from "./extract";
 
 /** What a digest was ranked against. A change means "read it again". */
@@ -28,11 +30,19 @@ export type SourcesApi = {
   addText(name: string, text: string): Promise<string | null>;
   remove(id: string): Promise<void>;
   retry(id: string): void;
+  /** Changes to what was read; a new `focus` picks the points again. */
+  edit(id: string, edits: DigestEdits | undefined, digest?: SourceDigest): Promise<void>;
   /** Corrected details, for citations. */
   setDetails(id: string, d: CiteDetails): Promise<void>;
   /** A source with details only: nothing to read. Resolves to its id. */
   addManual(d: CiteDetails): Promise<string | null>;
 };
+
+/** What can be said of a source whose full text isn't here. */
+export function partText(s: Source): string {
+  const list = s.pool?.passages ?? s.digest?.points ?? [];
+  return ["Its full text isn't here, only what was taken from it when it was read:", ...list.map((p) => `- ${p.text} "${p.quote}"${p.page ? ` (p. ${p.page})` : ""}`)].join("\n");
+}
 
 /**
  * `paused` holds the queue (used while the setup screen is open, so sources
@@ -74,7 +84,8 @@ export function useSources(doc: Doc | null, paused: boolean): SourcesApi {
     running.current = { id, ctrl };
     const src = await store.getSource(id);
     const owner = !src ? undefined : src.docId === docRef.current?.id ? docRef.current : await store.getDoc(src.docId);
-    if (!src || !owner || ctrl.signal.aborted) {
+    // Without its full text there's nothing to read again, only to pick from.
+    if (!src || !owner || ctrl.signal.aborted || (src.partial && !src.pool)) {
       running.current = null;
       return void pump();
     }
@@ -98,7 +109,7 @@ export function useSources(doc: Doc | null, paused: boolean): SourcesApi {
     // Stage two, on every thesis change: pick from the pool.
     if (pool && !ctrl.signal.aborted) {
       r = await api.sourceRank(
-        { pool, setup: { assignment: owner.setup.assignment, thesis: owner.setup.thesis, points: owner.setup.points } },
+        { pool, setup: { assignment: owner.setup.assignment, thesis: owner.setup.thesis, points: owner.setup.points }, ...(src.edits?.focus ? { focus: src.edits.focus } : {}) },
         ctrl.signal,
       );
     }
@@ -107,11 +118,13 @@ export function useSources(doc: Doc | null, paused: boolean): SourcesApi {
     const latest = await store.getSource(id);
     if (latest && !ctrl.signal.aborted) {
       if (r.ok) {
-        await update({ ...latest, status: "ready", error: undefined, digest: r.data, digestKey: key });
+        await update({ ...latest, status: "ready", error: undefined, digest: withEdits(r.data, latest.edits), digestKey: key });
       } else {
         const error =
           r.reason === "timeout"
             ? "Reading took too long."
+            : r.reason === "pdf"
+              ? "Your AI provider can't open scanned PDFs. Add photos of its pages, or pick another provider in Settings."
             : "Couldn't read it" + (latest.digest ? " against your new thesis; showing the earlier reading." : ".");
         // A failed re-read keeps the earlier reading rather than losing it.
         await update({ ...latest, status: latest.digest ? "ready" : "failed", error });
@@ -156,6 +169,21 @@ export function useSources(doc: Doc | null, paused: boolean): SourcesApi {
       cancelled = true;
     };
   }, [docId, enqueue, setBoth]);
+
+  // Another device added, read or removed some.
+  useEffect(
+    () =>
+      onArrived(({ parts }) => {
+        const id = docRef.current?.id;
+        if (!id || id !== loadedRef.current || !parts.includes(id)) return;
+        void store.listSources(id).then((all) => {
+          if (docRef.current?.id !== id) return;
+          setBoth(() => all);
+          enqueue(all.filter((s) => s.status === "queued" && s.kind !== "manual").map((s) => s.id));
+        });
+      }),
+    [enqueue, setBoth],
+  );
 
   // Thesis or points changed: read the ready sources again against them.
   const key = doc ? digestKeyOf(doc.setup) : "";
@@ -337,7 +365,7 @@ export function useSources(doc: Doc | null, paused: boolean): SourcesApi {
   const retry = useCallback(
     (id: string) => {
       const s = listRef.current.find((x) => x.id === id);
-      if (!s || s.status === "reading" || s.status === "queued") return;
+      if (!s || s.status === "reading" || s.status === "queued" || (s.partial && !s.pool)) return;
       if (s.folder && !s.text && !s.media) {
         // Never opened: forget its file stamp so the next sync opens it again.
         void update({ ...s, folder: { ...s.folder, mtimeMs: 0 } }).then(() => sync());
@@ -346,6 +374,18 @@ export function useSources(doc: Doc | null, paused: boolean): SourcesApi {
       void update({ ...s, status: "queued", error: undefined }).then(() => enqueue([id]));
     },
     [enqueue, sync, update],
+  );
+
+  const edit = useCallback(
+    async (id: string, edits: DigestEdits | undefined, digest?: SourceDigest) => {
+      const s = await store.getSource(id);
+      if (!s) return;
+      const again = (edits?.focus ?? "") !== (s.edits?.focus ?? "") && !!s.pool;
+      const base = digest ?? s.digest;
+      await update({ ...s, edits, digest: base && (digest ? base : withEdits(base, edits)), ...(again ? { status: "queued" as const } : {}) });
+      if (again) enqueue([id]);
+    },
+    [enqueue, update],
   );
 
   const setDetails = useCallback(
@@ -369,7 +409,7 @@ export function useSources(doc: Doc | null, paused: boolean): SourcesApi {
 
   const getList = useCallback(() => listRef.current, []);
 
-  return { list, opening, folderError, getList, addFiles, addText, remove, retry, setDetails, addManual, syncFolder: sync };
+  return { list, opening, folderError, getList, addFiles, addText, remove, retry, edit, setDetails, addManual, syncFolder: sync };
 }
 
 /** How often the sources folder is checked. */

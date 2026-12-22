@@ -6,22 +6,36 @@ import { DEFAULT_VIEW, DIALECTS, DOC_FONTS, PAGE_MAX, PAGE_MIN, SPACINGS, THEMES
 import { useFocusTrap } from "./useFocusTrap";
 import { AiSettingsSection } from "./AiSettingsSection";
 import { UpdatesSection } from "./UpdatesSection";
+import { UsageSection } from "./UsageSection";
 import type { UpdateState } from "../lib/desktop";
 import { Icon, type IconName } from "./Icon";
 import { checker } from "../lib/checker";
+import { KindsSection } from "./KindsSection";
+import { InkySection } from "./InkySection";
+import { AccountSection } from "./AccountSection";
+import { IS_SITE } from "../lib/account";
+import { named, useMe } from "../lib/me";
+import { manyOf, type Kinds } from "../lib/kinds";
+import type { WritingMode } from "../../shared/modes";
 
-export type SettingsSection = "appearance" | "writing" | "ai" | "page" | "keys" | "papers" | "updates" | "log";
+export type SettingsSection = "appearance" | "inky" | "kinds" | "writing" | "ai" | "usage" | "page" | "keys" | "papers" | "account" | "updates" | "log";
 
-const NAV: { id: SettingsSection; label: string; icon: IconName }[] = [
+const SECTIONS: { id: SettingsSection; label: string; icon: IconName }[] = [
   { id: "appearance", label: "Appearance", icon: "sun" },
+  { id: "inky", label: "Inky", icon: "spark" },
+  { id: "kinds", label: "Kinds of writing", icon: "panel" },
   { id: "writing", label: "Spelling & grammar", icon: "spell" },
-  { id: "ai", label: "AI", icon: "spark" },
+  { id: "ai", label: "AI", icon: "chat" },
+  { id: "usage", label: "Token usage", icon: "stats" },
   { id: "keys", label: "Keys", icon: "keyboard" },
   { id: "page", label: "Page", icon: "file" },
   { id: "papers", label: "Papers & export", icon: "download" },
+  { id: "account", label: "Account", icon: "account" },
   { id: "updates", label: "Updates", icon: "update" },
-  { id: "log", label: "Usage log", icon: "stats" },
+  { id: "log", label: "Command log", icon: "history" },
 ];
+/** The website is always the newest version. */
+const NAV = SECTIONS.filter((s) => !IS_SITE || s.id !== "updates");
 
 export function SettingsOverlay({
   settings,
@@ -38,10 +52,23 @@ export function SettingsOverlay({
   onRestore,
   onDocx,
   onPdf,
+  onRequests,
+  onTour,
   update: updateState,
   saveFirst,
   section,
+  hasPaper,
+  kinds,
+  onKinds,
+  mode,
 }: {
+  /** A paper is open: there's something to export. */
+  hasPaper: boolean;
+  /** Your defaults for each kind of writing. */
+  kinds: Kinds;
+  onKinds: (k: Kinds) => void;
+  /** The kind of the open paper. */
+  mode?: WritingMode;
   settings: Settings;
   onChange: (s: Settings) => void;
   view: View;
@@ -59,6 +86,9 @@ export function SettingsOverlay({
   onRestore: (file: File) => Promise<string>;
   onDocx: () => void;
   onPdf: () => void;
+  /** Opens the list of feature requests. */
+  onRequests: () => void;
+  onTour: () => void;
   /** The desktop app's update state (null in the browser). */
   update: UpdateState | null;
   /** Saves the open paper (before an update restarts the app). */
@@ -66,6 +96,7 @@ export function SettingsOverlay({
   /** Open scrolled to this section. */
   section?: SettingsSection;
 }) {
+  useMe(); // its name is in the list of sections
   const [draft, setDraft] = useState<Settings>(settings);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -75,7 +106,7 @@ export function SettingsOverlay({
   // from a button or the menu, in the section asked for.
   const ref = useFocusTrap<HTMLDivElement>(onClose, () =>
     section
-      ? (bodyRef.current?.querySelector<HTMLElement>(`[data-section="${section}"] :is(input, select, button:not([disabled]))`) ?? null)
+      ? (bodyRef.current?.querySelector<HTMLElement>(section === "inky" ? "#inky-name" : `[data-section="${section}"] :is(input, select, button:not([disabled]))`) ?? null)
       : triggerRef.current,
   );
 
@@ -131,7 +162,7 @@ export function SettingsOverlay({
               data-testid={`settings-nav-${n.id}`}
             >
               <Icon name={n.icon} size={16} />
-              {n.label}
+              {named(n.label)}
             </button>
           ))}
           <button type="button" tabIndex={-1} className="settings-close icon-btn" aria-label="Close settings" onClick={onClose}>
@@ -188,6 +219,9 @@ export function SettingsOverlay({
               </select>
             </div>
           </div>
+          {hasPaper && kinds[mode ?? "essay"]?.look && (
+            <p className="muted">Your {manyOf(mode ?? "essay")} have a look of their own, so the font and spacing here are theirs.</p>
+          )}
           <p className="muted">The font and spacing carry over to Word and PDF exports. For most class papers (MLA, APA): Times New Roman, double spaced, first lines indented.</p>
           <div className="settings-actions">
             <button
@@ -215,6 +249,10 @@ export function SettingsOverlay({
             Show the toolbar (everything in it also has a key, and is in the command palette)
           </label>
         </Section>
+
+        <InkySection onRequests={onRequests} onTour={onTour} />
+
+        <KindsSection kinds={kinds} onChange={onKinds} start={mode ?? "essay"} view={view} />
 
         <Section id="writing" title="Spelling and grammar">
           <p className="muted">
@@ -256,8 +294,8 @@ export function SettingsOverlay({
             </div>
           </div>
           <p className="muted">
-            Claude reads each paragraph once you finish it, and marks in orange what the check above can't see: a wrong word, a slip in
-            tense, a sentence that broke. When this is on, your paragraphs are sent to Claude with your key. It never touches quotations or
+            The AI reads each paragraph once you finish it, and marks in orange what the check above can't see: a wrong word, a slip in
+            tense, a sentence that broke. When this is on, your paragraphs are sent to your AI provider with your key. It never touches quotations or
             your style, and anything it fixes is marked, with your words one click away.
           </p>
           <p className="muted">
@@ -269,6 +307,8 @@ export function SettingsOverlay({
         <div data-section="ai">
           <AiSettingsSection focusKey={focusAi} onChanged={onAiChanged} />
         </div>
+
+        <UsageSection />
 
         <section data-section="keys">
           <h2>Keys</h2>
@@ -288,7 +328,7 @@ export function SettingsOverlay({
               Any one character that isn't a letter or digit. <kbd>\</kbd> needs no Shift.
             </span>
             {COMMANDS.map((c) => (
-              <KeyRow key={c.id} id={c.id} label={c.label} value={draft.keys[c.id]} trigger={draft.trigger} onChange={setKey} />
+              <KeyRow key={c.id} id={c.id} label={named(c.label)} value={draft.keys[c.id]} trigger={draft.trigger} onChange={setKey} />
             ))}
           </div>
           <div className="settings-actions">
@@ -351,6 +391,8 @@ export function SettingsOverlay({
         </section>
 
         <section data-section="papers">
+          {hasPaper && (
+          <>
           <h2>Get the paper out</h2>
           <div className="settings-actions">
             <button type="button" onClick={() => onDocx()} data-testid="download-docx">
@@ -366,11 +408,13 @@ export function SettingsOverlay({
               Download Markdown
             </button>
           </div>
-          <h2 className="settings-sub">Your papers</h2>
+          </>
+          )}
+          <h2 className={hasPaper ? "settings-sub" : undefined}>Your papers</h2>
           <p className="muted">
-            Papers are saved on this computer, in this app (or this browser). A backup is one file with every paper, its
-            sources, plan and chat: keep it somewhere safe, or restore it in the desktop app or another browser to move
-            your papers there.
+            {IS_SITE
+              ? "Papers are saved in this browser and in your account. A backup is one file with every paper, its sources, plan and chat: yours to keep, whatever happens to the account."
+              : "Papers are saved on this computer, in this app (or this browser). A backup is one file with every paper, its sources, plan and chat: keep it somewhere safe, or restore it in the desktop app or another browser to move your papers there."}
           </p>
           <div className="settings-actions">
             <button type="button" onClick={async () => flash(`Saved a backup of ${await onBackup()} papers.`)} data-testid="backup">
@@ -394,13 +438,19 @@ export function SettingsOverlay({
           </div>
         </section>
 
-        <section data-section="updates">
-          <h2>Updates</h2>
-          <UpdatesSection update={updateState} saveFirst={saveFirst} />
-        </section>
+        <Section id="account" title="Account">
+          <AccountSection />
+        </Section>
+
+        {!IS_SITE && (
+          <section data-section="updates">
+            <h2>Updates</h2>
+            <UpdatesSection update={updateState} saveFirst={saveFirst} />
+          </section>
+        )}
 
         <section data-section="log">
-          <h2>Usage log</h2>
+          <h2>Command log</h2>
           <p className="muted">Which commands ran, how fast, and whether a result was taken. No draft text.</p>
           <div className="settings-actions">
             <button

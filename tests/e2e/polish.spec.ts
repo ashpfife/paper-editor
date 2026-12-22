@@ -140,7 +140,7 @@ test("Home: search, duplicate, delete with undo", async ({ page }) => {
   await expect(page.getByTestId("home-doc")).toHaveCount(3);
 
   // From the keyboard: Delete asks, Enter confirms.
-  await page.getByTestId("home-doc").filter({ hasText: "(copy)" }).hover();
+  await page.getByTestId("home-doc").filter({ hasText: "(copy)" }).click();
   await page.getByRole("listbox", { name: "Papers" }).press("Delete");
   await expect(page.getByTestId("home-delete-yes")).toBeVisible();
   await page.getByRole("listbox", { name: "Papers" }).press("Enter");

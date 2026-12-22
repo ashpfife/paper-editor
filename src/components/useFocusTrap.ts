@@ -3,6 +3,9 @@ import { useLayoutEffect, useRef } from "react";
 const FOCUSABLE =
   'input:not([disabled]), textarea:not([disabled]), button:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+/** The overlays open now, topmost last: only that one answers keys pressed with nothing in it focused. */
+const open: HTMLElement[] = [];
+
 /**
  * Keeps Tab inside an overlay and closes it on Esc. Focuses `initial` (or the
  * first focusable element) on open.
@@ -17,6 +20,10 @@ export function useFocusTrap<T extends HTMLElement>(onClose: () => void, initial
   useLayoutEffect(() => {
     const root = ref.current;
     if (!root) return;
+    // A click on a blank part of the overlay focuses the overlay itself, not the
+    // page, so its keys (Esc, Ctrl+Enter) work wherever you clicked last.
+    if (!root.hasAttribute("tabindex")) root.tabIndex = -1;
+    open.push(root);
     const first = initial?.() ?? root.querySelector<HTMLElement>(FOCUSABLE);
     (first ?? root).focus();
 
@@ -39,13 +46,26 @@ export function useFocusTrap<T extends HTMLElement>(onClose: () => void, initial
         items[0].focus();
       }
     };
+    // Nothing focused (a click on the backdrop, or the focused thing went away).
+    const onStray = (e: KeyboardEvent) => {
+      if (open.at(-1) !== root || root.contains(e.target as Node)) return;
+      if (e.target !== document.body && e.target !== document.documentElement) return;
+      if (e.key === "Escape") onKey(e);
+      else if (e.key === "Tab") {
+        e.preventDefault();
+        root.querySelector<HTMLElement>(FOCUSABLE)?.focus();
+      }
+    };
     // Focus can't leave the overlay, even by a stray pointer.
     const onFocusIn = (e: FocusEvent) => {
-      if (!root.contains(e.target as Node)) (first ?? root).focus();
+      if (open.at(-1) === root && !root.contains(e.target as Node)) (first ?? root).focus();
     };
     root.addEventListener("keydown", onKey);
+    document.addEventListener("keydown", onStray);
     document.addEventListener("focusin", onFocusIn);
     return () => {
+      open.splice(open.indexOf(root), 1);
+      document.removeEventListener("keydown", onStray);
       root.removeEventListener("keydown", onKey);
       document.removeEventListener("focusin", onFocusIn);
     };

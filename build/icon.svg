@@ -1,27 +1,17 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
-  <!-- Inkling app icon. The ink drop is the writing; the caret is the cursor
-       (and the | key that asks for a hint); the spark is the hint. See BRAND.md. -->
-  <defs>
-    <linearGradient id="bg" x1="0.15" y1="0" x2="0.85" y2="1">
-      <stop offset="0" stop-color="#2E4386"/>
-      <stop offset="1" stop-color="#151C3A"/>
-    </linearGradient>
-    <radialGradient id="glow" cx="0.3" cy="0.18" r="0.75">
-      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.16"/>
-      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="drop" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#FFFBF1"/>
-      <stop offset="1" stop-color="#EFE5CF"/>
-    </linearGradient>
-    <filter id="sh" x="-30%" y="-30%" width="160%" height="160%">
-      <feDropShadow dx="0" dy="20" stdDeviation="24" flood-color="#070B1C" flood-opacity="0.45"/>
-    </filter>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img"><defs><linearGradient id="g0" x1="0" y1="0" x2=".6" y2="1"><stop offset="0" stop-color="#FFF0DE"/><stop offset="1" stop-color="#FFC79E"/></linearGradient></defs><rect width="256" height="256" rx="58" fill="url(#g0)"/><g transform="translate(128 128) scale(0.86) translate(-128 -130)"><defs>
+    <radialGradient id="g1b" cx=".34" cy=".42" r=".85"><stop offset="0" stop-color="#5673D8"/><stop offset=".55" stop-color="#30489F"/><stop offset="1" stop-color="#1D2A66"/></radialGradient>
+    <radialGradient id="g1g"><stop offset="0" stop-color="#FFB347" stop-opacity=".95"/><stop offset=".45" stop-color="#FF8A4C" stop-opacity=".4"/><stop offset="1" stop-color="#FF8A4C" stop-opacity="0"/></radialGradient>
   </defs>
-  <rect x="64" y="64" width="896" height="896" rx="208" fill="url(#bg)"/>
-  <rect x="64" y="64" width="896" height="896" rx="208" fill="url(#glow)"/>
-  <path filter="url(#sh)" fill="url(#drop)"
-        d="M512 196 C 600 318 744 452 744 612 A 232 232 0 1 1 280 612 C 280 452 424 318 512 196 Z"/>
-  <rect x="488" y="482" width="48" height="268" rx="24" fill="#E8774B"/>
-  <path fill="#E8774B" d="M622 392 Q 627 435 670 440 Q 627 445 622 488 Q 617 445 574 440 Q 617 435 622 392 Z"/>
-</svg>
+  <ellipse cx="128" cy="226" rx="62" ry="8" fill="#1D2A66" opacity=".16"/>
+  <ellipse cx="102" cy="217" rx="19" ry="11" fill="#1D2A66"/><ellipse cx="154" cy="217" rx="19" ry="11" fill="#1D2A66"/>
+  <path d="M60 168Q42 176 40 190" fill="none" stroke="#2A3F8E" stroke-width="16" stroke-linecap="round"/><path d="M196 168Q214 176 216 190" fill="none" stroke="#223276" stroke-width="16" stroke-linecap="round"/>
+  <path d="M128 220C80 220 50 194 50 156C50 118 80 106 98 80C109 63 112 42 136 34C158 27 176 40 178 60C166 51 152 56 151 70C150 86 166 96 182 114C196 129 206 140 206 158C206 196 176 220 128 220Z" fill="url(#g1b)"/>
+  <path d="M70 138C76 122 88 112 98 100" fill="none" stroke="#A9BDF6" stroke-width="9" stroke-linecap="round" opacity=".6"/>
+  <circle cx="180" cy="68" r="36" fill="url(#g1g)"/>
+  <circle cx="180" cy="68" r="15" fill="#FF9A45"/><circle cx="175.500" cy="63" r="5" fill="#FFE3B8" opacity="1"/>
+  
+  <ellipse cx="103" cy="154" rx="18" ry="20.88" fill="#FFFDF8"/>
+      <ellipse cx="105.16" cy="154.9" rx="10.799999999999999" ry="12.6" fill="#161C3C"/>
+      <circle cx="109.11999999999999" cy="149.86" r="3.96" fill="#fff"/><ellipse cx="153" cy="154" rx="18" ry="20.88" fill="#FFFDF8"/>
+      <ellipse cx="155.16" cy="154.9" rx="10.799999999999999" ry="12.6" fill="#161C3C"/>
+      <circle cx="159.12" cy="149.86" r="3.96" fill="#fff"/><path d="M119 178.3q9 9.9 18 0" fill="none" stroke="#FFFDF8" stroke-width="4.86" stroke-linecap="round"/><ellipse cx="85.9" cy="173.8" rx="8.64" ry="5.3999999999999995" fill="#FF8F6B" opacity=".85"/><ellipse cx="170.1" cy="173.8" rx="8.64" ry="5.3999999999999995" fill="#FF8F6B" opacity=".85"/></g></svg>

@@ -11,6 +11,8 @@ export type MenuItem =
       label: string;
       icon?: IconName;
       shortcut?: string;
+      /** A word at the end of the row, like a shortcut. */
+      hint?: string;
       onSelect: () => void;
       disabled?: boolean;
       testId?: string;
@@ -54,8 +56,10 @@ export function MenuButton({
     const onDown = (e: MouseEvent) => {
       if (!wrap.current?.contains(e.target as Node)) setOpen(false);
     };
-    window.addEventListener("mousedown", onDown, true);
-    return () => window.removeEventListener("mousedown", onDown, true);
+    // The window it's in: the chat and side panel can have their own.
+    const w = wrap.current?.ownerDocument.defaultView ?? window;
+    w.addEventListener("mousedown", onDown, true);
+    return () => w.removeEventListener("mousedown", onDown, true);
   }, [open]);
   useLayoutEffect(() => {
     if (open) listRef.current?.focus();
@@ -127,7 +131,7 @@ export function MenuButton({
                 <span className="menu-text" style={it.style}>
                   {it.label}
                 </span>
-                {it.shortcut && <span className="menu-key">{it.shortcut}</span>}
+                {(it.shortcut ?? it.hint) && <span className="menu-key">{it.shortcut ?? it.hint}</span>}
               </button>
             );
           })}

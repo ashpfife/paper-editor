@@ -524,8 +524,8 @@ export function chainNow(editor: Editor) {
 }
 
 /** Runs one formatting command on the selection. Returns false if it didn't apply. */
-export function runFormat(editor: Editor, id: FormatCommand, opts: { indentAll?: boolean } = {}): boolean {
-  const c = chainNow(editor);
+export function runFormat(editor: Editor, id: FormatCommand, opts: { indentAll?: boolean; /** Leave the keyboard where it is. */ quiet?: boolean } = {}): boolean {
+  const c = opts.quiet ? editor.chain() : chainNow(editor);
   switch (id) {
     case "underline":
       return c.toggleUnderline().run();

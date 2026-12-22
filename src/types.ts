@@ -14,7 +14,8 @@ export type CommandId =
   | "chat"
   | "plan"
   | "setup"
-  | "settings";
+  | "settings"
+  | "inky";
 
 /** A source the writer added to one document. Stored apart from the doc. */
 export type Source = {
@@ -28,6 +29,11 @@ export type Source = {
   text: string;
   /** An image, or a scanned PDF, sent to the model as it is. */
   media?: SourceMedia;
+  /**
+   * Only what the AI took from it is here: whoever added it, on another
+   * computer, chose not to put its full text online.
+   */
+  partial?: true;
   /** The text was cut at MAX_SOURCE_CHARS. */
   truncated: boolean;
   addedAt: number;
@@ -41,6 +47,8 @@ export type Source = {
   digest?: SourceDigest;
   /** The thesis and points the digest was ranked against (see digestKeyOf). */
   digestKey?: string;
+  /** Changes the writer asked for to what was read. */
+  edits?: import("../shared/sources").DigestEdits;
   /** For citations, as the writer corrected them; until then they come from the reading. */
   details?: CiteDetails;
   /** Set when the source came from the paper's sources folder. */
@@ -109,6 +117,29 @@ export type Version = {
   /** Length of the content when saved, to keep the total in bounds. */
   size: number;
   content: unknown;
+};
+
+/** Something the chat changed, shown under its reply. */
+export type ChatChange = {
+  id: string;
+  text: string;
+  /** Where to look at it. */
+  see?: import("./lib/actions").ActionId;
+  undone?: boolean;
+};
+export type ThreadMessage = import("../shared/api").ChatMessage & {
+  changes?: ChatChange[];
+  /** Passed on by Inky, or by a paper's chat, rather than typed here. */
+  via?: "inky" | "chat";
+};
+/** One conversation about a paper; a paper can have several. */
+export type ChatThread = {
+  id: string;
+  /** As the writer named it; until then, its first message. */
+  title?: string;
+  messages: ThreadMessage[];
+  /** When it was last added to. */
+  at: number;
 };
 
 export type Settings = {

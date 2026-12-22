@@ -154,6 +154,24 @@ export function digestFromPool(pool: SourcePool, picks: PoolPick[], pointCount: 
   };
 }
 
+/** Changes the writer made (through the chat) to what was read; kept when the source is matched to a new thesis. */
+export type DigestEdits = {
+  added?: SourcePoint[];
+  /** Quotes of points taken out. */
+  dropped?: string[];
+  summary?: string;
+  /** What to pick out of the source. */
+  focus?: string;
+};
+
+export function withEdits(d: SourceDigest, e: DigestEdits | undefined): SourceDigest {
+  if (!e) return d;
+  const key = (p: { quote: string }) => normalizeForMatch(p.quote);
+  const added = e.added ?? [];
+  const gone = new Set([...(e.dropped ?? []).map(normalizeForMatch), ...added.map(key)]);
+  return { ...d, summary: e.summary || d.summary, points: [...added, ...d.points.filter((p) => !gone.has(key(p)))].slice(0, MAX_POINTS + added.length) };
+}
+
 /** With no thesis or points to rank against: the pool's own first passages. */
 export function digestWithoutThesis(pool: SourcePool): SourceDigest | null {
   return digestFromPool(

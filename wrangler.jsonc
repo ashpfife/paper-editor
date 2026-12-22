@@ -1,0 +1,35 @@
+// Inkling on the web (inkling.asherpfeifer.com). See "The website" in README.md.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "inkling",
+  "main": "web/worker.ts",
+  "compatibility_date": "2026-12-21",
+  "compatibility_flags": ["nodejs_compat"],
+  "tsconfig": "web/tsconfig.json",
+  "minify": true,
+  // A route, not a custom domain: *.asherpfeifer.com already goes to another
+  // Worker, and only a more specific route comes before that one.
+  "routes": [{ "pattern": "inkling.asherpfeifer.com/*", "zone_name": "asherpfeifer.com" }],
+  "workers_dev": false,
+  "preview_urls": false,
+  "assets": {
+    "directory": "dist-web",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [{ "binding": "DB", "database_name": "inkling", "database_id": "f72a1f6c-5b05-4a8f-adcb-2d14060d271e", "migrations_dir": "web/migrations" }],
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "inkling" }],
+  "triggers": { "crons": ["17 9 * * *"] },
+  "vars": {
+    // The bot check on new accounts. Empty turns it off.
+    "TURNSTILE_SITE_KEY": "0x4AAAAAAG7h9rmFMdkQ0mwM",
+    // Dollars a month the code word's AI key may spend: for one person, and in all.
+    "SHARED_MONTHLY_EACH": "2",
+    "SHARED_MONTHLY_ALL": "20",
+    // Megabytes of papers: for one account, and in all (R2 has 10 GB free).
+    "ROOM_EACH_MB": "100",
+    "ROOM_ALL_MB": "9000"
+  },
+  // Secrets are kept by Cloudflare, never here: see web/env.d.ts.
+  "observability": { "enabled": true, "traces": { "enabled": true } }
+}

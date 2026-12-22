@@ -18,6 +18,8 @@ export default defineConfig({
       ? { launchOptions: { executablePath: process.env.PW_EXECUTABLE } }
       : { channel: process.env.PW_CHANNEL ?? "msedge" }),
     headless: true,
+    // Inky's walkthrough opens on a first visit; tour.spec.ts is about that.
+    storageState: { cookies: [], origins: [{ origin: `http://localhost:${CLIENT_PORT}`, localStorage: [{ name: "inkling.toured", value: "1" }] }] },
     viewport: { width: 1280, height: 860 },
     acceptDownloads: true,
     trace: "retain-on-failure",

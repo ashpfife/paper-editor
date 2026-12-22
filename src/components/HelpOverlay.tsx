@@ -1,6 +1,8 @@
 // F1: how Inkling works in four lines, then every shortcut, with the keys as
 // they are set now (the trigger and command keys can be changed in Settings).
 
+import { getMe, named } from "../lib/me";
+import { IS_SITE } from "../lib/account";
 import type { Settings } from "../types";
 import { ACTIONS, keysFor, MOD, type ActionGroup } from "../lib/actions";
 import { useFocusTrap } from "./useFocusTrap";
@@ -8,7 +10,7 @@ import { Icon, Mark } from "./Icon";
 
 const GROUPS: ActionGroup[] = ["Writing help", "Your paper", "Format", "Insert", "Get it out", "View", "App"];
 
-export function HelpOverlay({ settings, onClose }: { settings: Settings; onClose: () => void }) {
+export function HelpOverlay({ settings, onTour, onClose }: { settings: Settings; onTour: () => void; onClose: () => void }) {
   const ref = useFocusTrap<HTMLDivElement>(onClose);
   const t = settings.trigger;
   return (
@@ -18,7 +20,11 @@ export function HelpOverlay({ settings, onClose }: { settings: Settings; onClose
           <Mark size={40} />
           <div>
             <h1 id="help-title">How Inkling works</h1>
-            <p className="muted">A hint when you're stuck. The writing stays yours.</p>
+            <p className="muted">A hint when you're stuck. The writing stays yours.{" "}
+              <button type="button" className="link-btn" onClick={onTour} data-testid="help-tour">
+                Let {getMe().name} show you around
+              </button>
+            </p>
           </div>
         </div>
 
@@ -27,8 +33,8 @@ export function HelpOverlay({ settings, onClose }: { settings: Settings; onClose
             <span className="step-num">1</span>
             <div>
               <strong>Set it up.</strong> Pick an essay, report, story or freeform piece, and fill in what you have. Plan
-              the sections and paragraphs with <kbd>{t}</kbd> <kbd>{settings.keys.plan}</kbd>, or bring in a plan from
-              another AI. Everything is optional.
+              the sections and paragraphs with <kbd>{t}</kbd> <kbd>{settings.keys.plan}</kbd>, or bring in a plan or a
+              draft from somewhere else. Everything is optional.
             </div>
           </li>
           <li>
@@ -42,12 +48,20 @@ export function HelpOverlay({ settings, onClose }: { settings: Settings; onClose
           <li>
             <span className="step-num">3</span>
             <div>
+              <strong>Ask.</strong> <kbd>{t}</kbd> <kbd>{settings.keys.chat}</kbd> opens a chat that knows this paper and its sources.
+              Say what to change, in the plan, the sources or the page, and it does it. For anything else, such as settings
+              or finding a paper, ask {getMe().name} with <kbd>{MOD}</kbd>+<kbd>J</kbd>. Each change is listed with Undo.
+            </div>
+          </li>
+          <li>
+            <span className="step-num">4</span>
+            <div>
               <strong>Cite as you go.</strong> Press <kbd>{t}</kbd> <kbd>{settings.keys.cite}</kbd> to cite a source or a quote
               from it, in MLA, APA or Chicago. The list of works at the end keeps itself up to date.
             </div>
           </li>
           <li>
-            <span className="step-num">4</span>
+            <span className="step-num">5</span>
             <div>
               <strong>Revise and hand it in.</strong> The side panel ticks off the assignment and, under Revise, shows
               what's worth a second look. Red underlines are spelling, blue are grammar and orange are AI proofreading, if you
@@ -73,7 +87,7 @@ export function HelpOverlay({ settings, onClose }: { settings: Settings; onClose
                 <dl>
                   {rows.map((a) => (
                     <div key={a.id} className="help-row">
-                      <dt>{a.label}</dt>
+                      <dt>{named(a.label)}</dt>
                       <dd>
                         {keysFor(a.id, settings)
                           .split(" ")
@@ -111,7 +125,11 @@ export function HelpOverlay({ settings, onClose }: { settings: Settings; onClose
           <span>
             <kbd>Esc</kbd> close
           </span>
-          <span>Your papers stay on this computer. Only the text the AI needs is sent to Anthropic, with your own key.</span>
+          <span>
+            {IS_SITE
+              ? "Your papers are in this browser and your account. Only the text the AI needs goes to the AI provider."
+              : "Your papers stay on this computer, unless you sign in and choose to put some online. Only the text the AI needs is sent, to the AI provider you picked, with your own key."}
+          </span>
         </div>
       </div>
     </div>

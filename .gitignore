@@ -10,3 +10,7 @@ playwright-report
 *.log
 release/
 electron-dist/
+dist-web/
+.wrangler/
+.dev.vars*
+worker-configuration.d.ts

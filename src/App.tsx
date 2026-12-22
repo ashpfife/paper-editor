@@ -9,6 +9,7 @@ import { CommandController } from "./editor/controller";
 import { commandExtension } from "./editor/commandExtension";
 import { indentExtension, indentsForPaste } from "./editor/indent";
 import { loadView, saveView, stepText, stepZoom, DEFAULT_VIEW, fontOf, spacingOf, type View } from "./lib/view";
+import { loadKinds, lookOf, LOOK_KEYS, panelOrder, saveKinds, withKind, type Kinds } from "./lib/kinds";
 import { PageEdge, Resizer, ViewControls } from "./components/ViewControls";
 import { PopOut, type PopName } from "./components/PopOut";
 import { copyRichText, downloadFile, fileSafe, toMarkdown } from "./editor/markdown";
@@ -16,20 +17,26 @@ import * as store from "./lib/storage";
 import * as api from "./lib/api";
 import { trimDraft, wordCount } from "../shared/rules";
 import { citeOf } from "../shared/sources";
-import { useSources } from "./lib/useSources";
+import { partText, useSources } from "./lib/useSources";
 import { SourcesOverlay } from "./components/SourcesOverlay";
 import { CommandOverlay } from "./components/CommandOverlay";
 import { SidePanel } from "./components/SidePanel";
-import { SetupScreen, type SetupInput } from "./components/SetupScreen";
+import { SetupScreen, type PageFile, type SetupInput } from "./components/SetupScreen";
 import { DocList } from "./components/DocList";
 import { HomeScreen } from "./components/HomeScreen";
 import { SettingsOverlay } from "./components/SettingsOverlay";
 import { ChatPanel } from "./components/ChatPanel";
+import { InkyButton, InkyPanel } from "./components/InkyPanel";
+import { RequestsOverlay } from "./components/RequestsOverlay";
+import type { Mood } from "./components/Inky";
 import { PlanScreen } from "./components/PlanScreen";
 import { fromGroups, insertTitles, isBlank, missingTitles, placeAt, planFor, planFromDraft, toGroups, toParagraphPlan, type Place } from "./editor/paragraphs";
 import { featuresOf, isMode, modeOf, type WritingMode } from "../shared/modes";
-import { useChat } from "./lib/useChat";
-import type { ChatRequest } from "../shared/api";
+import { useChats, type Slot } from "./lib/useChats";
+import { describeApp, runCall, type EditEnv } from "./lib/chatEdits";
+import { describeForInky, describePapers, runInkyCall, type InkyEnv } from "./lib/inky";
+import { getMe, useMe } from "./lib/me";
+import type { ChatRequest, InkyRequest } from "../shared/api";
 import { findExtension } from "./editor/find";
 import { FindBar } from "./components/FindBar";
 import { Toolbar } from "./components/Toolbar";
@@ -45,6 +52,10 @@ import { namesIn } from "./editor/known";
 import { proofreader } from "./lib/proofreader";
 import { checker, type CheckStatus } from "./lib/checker";
 import { updateNow } from "./components/UpdatesSection";
+import { Tour, tourSeen } from "./components/Tour";
+import { isBlank as isBlankPaper } from "./lib/syncRules";
+import { UpdateNotice } from "./components/UpdateNotice";
+import { isSkipped, useLater } from "./lib/updateLater";
 import type { SettingsSection } from "./components/SettingsOverlay";
 import { settleToasts, toast } from "./lib/toast";
 import { blankFront, frontOf, nameIn, pageCss, titleIn } from "../shared/front";
@@ -79,7 +90,11 @@ import type { PanelTab } from "./components/SidePanel";
 import type { SourcesStart } from "./components/SourcesOverlay";
 import { downloadBlob, minutesLabel, textStats, toDocx, toPlainText } from "./lib/exporters";
 import { IS_DESKTOP, desktop, useUpdate, type MenuAction } from "./lib/desktop";
-import { IS_MAC, type ActionId } from "./lib/actions";
+import { IS_SITE, personName, startAccount, useAccount } from "./lib/account";
+import { onArrived, setPage, typing, useSync } from "./lib/sync";
+import { same } from "./lib/syncRules";
+import { syncWords } from "./components/AccountSection";
+import { IS_MAC, NEEDS_NO_PAPER, type ActionId } from "./lib/actions";
 
 type Overlay =
   | null
@@ -96,9 +111,14 @@ type Overlay =
   /** `text`: a plan file that was opened, ready to look over. */
   | { kind: "plan-import"; text?: string }
   | { kind: "palette" }
+  | { kind: "requests" }
+  /** `first`: opened by itself; `setup`: the new paper's setup comes after it. */
+  | { kind: "tour"; first?: boolean; setup?: boolean }
   | { kind: "help" };
 
 const TIP_KEY = "paper-editor.tipDismissed";
+/** Where Inky's conversations are kept, beside the papers' (whose ids are UUIDs). */
+const INKY_CHATS = "inky";
 
 const STYLE_KEY = "inkling.citeStyle";
 /** A new paper cites the way the last one did. */
@@ -108,8 +128,10 @@ const SPEECH_LANG = { us: "en-US", uk: "en-GB", ca: "en-CA", au: "en-AU", in: "e
 
 const AUTOSAVE_MS = 1000;
 const POPPED_KEY = "paper-editor.popped";
+/** The window a chat pops out into goes with its place, not with the chat in it. */
+const popName = (s: Slot): PopName => (["chat", "chat-2", "chat-3"] as const)[s.key];
 function loadPopped(): Record<PopName, boolean> {
-  const none = { chat: false, panel: false };
+  const none = { chat: false, "chat-2": false, "chat-3": false, panel: false };
   if (!IS_DESKTOP) return none;
   try {
     return { ...none, ...JSON.parse(localStorage.getItem(POPPED_KEY) ?? "{}") };
@@ -155,16 +177,37 @@ function upsertDoc(all: Doc[], d: Doc): Doc[] {
 export default function App() {
   const [settings, setSettingsState] = useState<Settings>(() => store.loadSettings());
   // ---- view: zoom, text size, indents, side widths (this computer only) ----
-  const [view, setViewState] = useState<View>(() => loadView());
-  const viewRef = useRef(view);
-  viewRef.current = view;
-  const setView = useCallback((fn: (v: View) => View) => {
-    const next = fn(viewRef.current);
-    viewRef.current = next;
-    setViewState(next);
-    saveView(next);
+  /** The writer's own defaults for each kind of writing. */
+  const [kinds, setKindsState] = useState<Kinds>(() => loadKinds());
+  const kindsRef = useRef(kinds);
+  const setKinds = useCallback((k: Kinds) => {
+    kindsRef.current = k;
+    setKindsState(k);
+    saveKinds(k);
   }, []);
   const [doc, setDocState] = useState<Doc | null>(null);
+  const [baseView, setBaseView] = useState<View>(() => loadView());
+  const baseRef = useRef(baseView);
+  /** A kind of writing with its own look puts it over the shared one. */
+  const ownLook = doc ? kinds[modeOf(doc.mode).id]?.look : undefined;
+  const view = useMemo<View>(() => ({ ...baseView, ...ownLook }), [baseView, ownLook]);
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  const setView = useCallback(
+    (fn: (v: View) => View) => {
+      const next = fn(viewRef.current);
+      viewRef.current = next;
+      const mode = docRef.current && modeOf(docRef.current.mode).id;
+      const own = mode && kindsRef.current[mode]?.look;
+      // Changing the font in a story whose kind has its own look changes it for stories.
+      if (own && LOOK_KEYS.some((k) => own[k] !== next[k])) setKinds(withKind(kindsRef.current, mode, { look: lookOf(next) }));
+      const base = own ? { ...next, ...lookOf(baseRef.current) } : next;
+      baseRef.current = base;
+      setBaseView(base);
+      saveView(base);
+    },
+    [setKinds],
+  );
   /** The desktop app starts on the home screen (a list of papers) when there are any. */
   const [home, setHome] = useState(false);
   const [overlay, setOverlay] = useState<Overlay>(null);
@@ -172,6 +215,8 @@ export default function App() {
     if (overlay || home) settleToasts();
   }, [overlay, home]);
   const [docs, setDocs] = useState<Doc[]>([]);
+  const docsRef = useRef(docs);
+  docsRef.current = docs;
   const [words, setWords] = useState(0);
   /** The paragraph the cursor is in, and the one planned for there. */
   const [place, setPlace] = useState<Place>({ paragraph: null, planned: null });
@@ -183,7 +228,15 @@ export default function App() {
     setPlace(p);
   }, []);
   const [aiMode, setAiMode] = useState<"live" | "mock" | "offline" | null>(null);
-  const [saved, setSaved] = useState(true);
+  const [saved, setSavedState] = useState(true);
+  const savedRef = useRef(true);
+  const setSaved = useCallback((on: boolean) => {
+    savedRef.current = on;
+    setSavedState(on);
+    if (!on) typing(docRef.current?.id);
+  }, []);
+  const account = useAccount();
+  const sync = useSync();
   const [readingSetup, setReadingSetup] = useState(false);
   /** Find bar: open, with replace showing; token re-focuses it on a repeat Ctrl+F. */
   const [find, setFind] = useState<{ replace: boolean; token: number } | null>(null);
@@ -217,8 +270,9 @@ export default function App() {
   const nativeSpell = useRef(true);
   nativeSpell.current = !view.check || checkStatus === "failed";
   const update = useUpdate();
+  const updateLater = useLater();
   const updateReady =
-    update && (update.status === "available" || update.status === "ready") ? (update.latest?.version ?? null) : null;
+    update && (update.status === "available" || update.status === "ready") && !isSkipped(update.latest?.version, updateLater) ? (update.latest?.version ?? null) : null;
 
   // Theme: light, dark, or the computer's; the desktop app's windows follow it too.
   useEffect(() => {
@@ -245,7 +299,7 @@ export default function App() {
   // Where new papers' source folders go (from the server; null until known).
   const [folderRoot, setFolderRoot] = useState<string | null>(null);
   useEffect(() => {
-    if (folderRoot || aiMode === "offline") return;
+    if (IS_SITE || folderRoot || aiMode === "offline") return;
     void api.folderRoot().then((r) => r && setFolderRoot(r));
   }, [aiMode, folderRoot]);
   /** A folder for this paper under the root, named by when it was started. */
@@ -316,9 +370,18 @@ export default function App() {
   }, [popped]);
   const popWin = useRef<Partial<Record<PopName, Window | null>>>({});
   const togglePop = useCallback((name: PopName) => setPopped((p) => ({ ...p, [name]: !p[name] })), []);
-  const chatInputRef = useRef<HTMLTextAreaElement>(null);
+  const chatInputs = useRef(new Map<number, HTMLTextAreaElement>());
+  /** The chat last typed in: |c goes back to it. */
+  const chatAt = useRef(0);
   /** When Esc last left the chat: a second Esc right after hides it. */
   const chatEscAt = useRef(0);
+  const focusChat = useCallback((key?: number) => {
+    const { slots } = chatsRef.current;
+    const slot = slots.find((s) => s.key === (key ?? chatAt.current)) ?? slots[0];
+    if (!slot) return;
+    popWin.current[popName(slot)]?.focus(); // popped out: bring its window forward
+    chatInputs.current.get(slot.key)?.focus();
+  }, []);
   /** Everything the chat sees, gathered fresh for each message. */
   const chatContext = useCallback((): Omit<ChatRequest, "messages"> | null => {
     const d = docRef.current;
@@ -333,6 +396,7 @@ export default function App() {
       },
       plan: (d.plan ?? []).map(toParagraphPlan),
       mode: d.mode,
+      app: describeApp(settingsRef.current, viewRef.current, d.mode, citeCtx.current.style),
       cursorParagraph: placeRef.current.paragraph ?? undefined,
       cursorPlanned: placeRef.current.planned ?? undefined,
       draft: ed && !ed.isDestroyed ? ed.getText({ blockSeparator: "\n\n" }) : "",
@@ -340,19 +404,56 @@ export default function App() {
         label: `S${i + 1}`,
         name: s.name,
         cite: s.digest ? citeOf(s.digest) : s.name,
-        text: s.kind === "manual" ? `Only its details are known, not its text: ${plain(worksList([{ id: s.id, details: detailsOf(s) }], "apa")[0].runs)}` : s.text,
+        text: s.partial ? partText(s) : s.kind === "manual" ? `Only its details are known, not its text: ${plain(worksList([{ id: s.id, details: detailsOf(s) }], "apa")[0].runs)}` : s.text,
         media: s.media,
         digest: s.digest,
       })),
     };
   }, []);
-  const chat = useChat(doc?.id ?? null, chatContext);
+  /** How to undo what the chats changed; until the app is closed. */
+  const undos = useRef(new Map<string, () => string | null>());
+  const editEnv = useRef<Omit<EditEnv, "passedOn"> | null>(null);
+  /** Something just happened that Inky shows for a moment. */
+  const [moment, setMoment] = useState<Mood | null>(null);
+  const momentTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const showMoment = useCallback((m: Mood, ms = 2600) => {
+    clearTimeout(momentTimer.current);
+    setMoment(m);
+    momentTimer.current = setTimeout(() => setMoment(null), ms);
+  }, []);
+  const onReplied = useCallback((ok: boolean) => showMoment(ok ? "done" : "oops"), [showMoment]);
+  const chats = useChats(doc?.id ?? null, chatContext, (call, via) => runCall(call, { ...editEnv.current!, passedOn: !!via }), { onEnd: onReplied });
+  const chatsRef = useRef(chats);
+  chatsRef.current = chats;
+
+  // ---- Inky: the assistant outside the papers ----
+  const me = useMe();
+  const [inkyOpen, setInkyOpen] = useState(false);
+  const inkyInput = useRef<HTMLTextAreaElement>(null);
+  const inkyEnv = useRef<Omit<InkyEnv, "passedOn"> | null>(null);
+  /** The papers as Inky was last told of them: P1 is the first. */
+  const inkyPapers = useRef<string[]>([]);
+  const inkyContext = useCallback((): Omit<InkyRequest, "messages"> => {
+    const open = docRef.current;
+    const papers = describePapers(docsRef.current, open?.id);
+    inkyPapers.current = papers.ids;
+    return { name: getMe().name, ...(personName() ? { you: personName() } : {}), papers: papers.text, app: describeForInky(settingsRef.current, viewRef.current, kindsRef.current, open, getMe()) };
+  }, []);
+  const inky = useChats(INKY_CHATS, inkyContext, (call, via) => runInkyCall(call, { ...inkyEnv.current!, passedOn: !!via }), {
+    to: "inky",
+    onEnd: (ok) => {
+      const last = inkyRef.current.threads.find((t) => t.id === inkyRef.current.slots[0]?.thread)?.messages.at(-1);
+      showMoment(!ok ? "oops" : last?.changes?.some((c) => c.see === "requests") ? "idea" : "done");
+    },
+  });
+  const inkyRef = useRef(inky);
+  inkyRef.current = inky;
   // Esc in the chat goes back to the draft; a second Esc right after hides it.
   useEffect(() => {
     if (!chatOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || Date.now() - chatEscAt.current > 700) return;
-      if (document.activeElement === chatInputRef.current) return;
+      if (document.activeElement?.closest(".chat")) return;
       chatEscAt.current = 0;
       setChatOpen(false);
     };
@@ -470,7 +571,7 @@ export default function App() {
   }, [patchDoc, scheduleSave, sourceDigests]);
 
   // ---- citations: drawn from the sources and the paper's style ----
-  const citeStyle: CiteStyle = doc?.format?.style ?? lastStyle();
+  const citeStyle: CiteStyle = doc?.format?.style ?? (doc && kinds[modeOf(doc.mode).id]?.style) ?? lastStyle();
   const citeCtx = useRef<CiteContext>({ style: citeStyle, works: [] });
   const works = useMemo(() => worksOf(sources.list), [sources.list]);
   citeCtx.current = { style: citeStyle, works };
@@ -657,7 +758,9 @@ export default function App() {
 
   const closeOverlay = useCallback(() => {
     flushSync(() => setOverlay(null)); // gone before focus moves, or its focus trap takes it back
-    focusEditor();
+    // Settings and the guide also open over Home.
+    if (homeRef.current) document.querySelector<HTMLElement>('.home [role="listbox"], [data-testid="home-new"]')?.focus();
+    else focusEditor();
   }, [focusEditor]);
 
   // ---- spelling and grammar ----
@@ -750,37 +853,50 @@ export default function App() {
     return () => window.removeEventListener("paper-editor:home", onHome);
   }, [goHome]);
 
-  const createDoc = useCallback(async () => {
+  const createDoc = useCallback(async (start?: { mode?: WritingMode; assignment?: string; thesis?: string }) => {
     const d = newPaper();
+    if (start?.mode) d.mode = start.mode === "essay" ? undefined : start.mode;
+    d.setup = { ...d.setup, ...(start?.assignment ? { assignment: start.assignment } : {}), ...(start?.thesis ? { thesis: start.thesis } : {}) };
     setDocs((all) => upsertDoc(all, d));
     await store.putDoc(d);
     await openDoc(d, true);
   }, [openDoc]);
 
+  /** The writing in a Word, Markdown or text file, as the page's content; or its text, if it's a plan in Inkling's layout. */
+  const readPaperFile = useCallback(async (file: File): Promise<PageFile | { plan: string }> => {
+    if (/\.(?:md|markdown|txt)$/i.test(file.name)) {
+      const text = await file.text();
+      if (isPlanFile(text)) return { plan: text };
+    }
+    try {
+      const content = generateJSON(await paperHtml(file), [
+        StarterKit.configure(starterKitOptions),
+        ...formattingExtensions(),
+        indentExtension(() => false),
+        ...citationExtensions(() => ({ style: "mla", works: [] })),
+      ]);
+      return { name: file.name, content, words: wordCount(contentText(content)) };
+    } catch (e) {
+      throw e instanceof OpenError ? e : new OpenError(`“${file.name}” couldn't be opened.`);
+    }
+  }, []);
+
   /** A Word, Markdown or text file becomes a new paper; the file isn't touched. */
   const openPaperFile = useCallback(
     async (file: File) => {
       try {
-        if (/\.(?:md|markdown|txt)$/i.test(file.name)) {
+        const got = await readPaperFile(file);
+        if ("plan" in got) {
           // A plan from another AI starts a paper with that plan, not a paper made of it.
-          const text = await file.text();
-          if (isPlanFile(text)) {
-            const d = store.newDoc();
-            await store.putDoc(d);
-            setDocs((all) => upsertDoc(all, d));
-            setHome(false);
-            await openDoc(d);
-            setOverlay({ kind: "plan-import", text });
-            return;
-          }
+          const d = store.newDoc();
+          await store.putDoc(d);
+          setDocs((all) => upsertDoc(all, d));
+          setHome(false);
+          await openDoc(d);
+          setOverlay({ kind: "plan-import", text: got.plan });
+          return;
         }
-        const html = await paperHtml(file);
-        const content = generateJSON(html, [
-          StarterKit.configure(starterKitOptions),
-          ...formattingExtensions(),
-          indentExtension(() => false),
-          ...citationExtensions(() => ({ style: "mla", works: [] })),
-        ]);
+        const { content } = got;
         const title = contentText(content).split("\n")[0].trim().slice(0, 80) || file.name.replace(/\.[^.]+$/, "");
         const d: Doc = { ...store.newDoc(), title, content };
         await store.putDoc(d);
@@ -796,8 +912,53 @@ export default function App() {
         toast(e instanceof OpenError ? e.message : `“${file.name}” couldn't be opened.`, { kind: "error" });
       }
     },
-    [openDoc],
+    [openDoc, readPaperFile],
   );
+
+  // ---- the account: changes another device made ----
+  useEffect(() => startAccount(), []);
+  useEffect(() => {
+    setPage({ unsaved: (id) => !!docRef.current && (!id || docRef.current.id === id) && !savedRef.current, save: () => saveNow() });
+    return onArrived(({ docs: changed }) => {
+      void (async () => {
+        if (!changed.length) return;
+        setDocs(await store.listDocs());
+        const id = docRef.current?.id;
+        if (!id || !changed.includes(id)) return;
+        const d = await store.getDoc(id);
+        const cur = docRef.current;
+        if (!cur || cur.id !== id) return;
+        if (!d) {
+          clearTimeout(saveTimer.current);
+          setSaved(true);
+          docRef.current = null;
+          setDocState(null);
+          setOverlay(null);
+          setHome(true);
+          toast(`“${cur.title || "Untitled"}” was deleted on another device.`, { ms: 9000 });
+          return;
+        }
+        const ed = editorRef.current;
+        const typed = !savedRef.current && ed && !ed.isDestroyed ? ed.getJSON() : null;
+        if (same("doc", { ...cur, ...(typed ? { content: typed } : {}) }, d)) return;
+        // Typed in the moment it took to arrive: that goes into the earlier versions.
+        if (typed) void store.addVersion({ docId: id, at: Date.now(), reason: "named", name: "Changed on two devices", words: wordCount(contentText(typed)), content: typed });
+        clearTimeout(saveTimer.current);
+        docRef.current = d;
+        setDocState(d);
+        if (ed && !ed.isDestroyed && JSON.stringify(ed.getJSON()) !== JSON.stringify(d.content)) {
+          controller.reset();
+          const { anchor, head } = ed.state.selection;
+          ed.commands.setContent((d.content as object | null) ?? "", { emitUpdate: false });
+          const max = ed.state.doc.content.size;
+          ed.view.dispatch(ed.state.tr.setSelection(TextSelection.between(ed.state.doc.resolve(Math.min(anchor, max)), ed.state.doc.resolve(Math.min(head, max)))).setMeta("addToHistory", false));
+          setWords(wordCount(ed.getText({ blockSeparator: "\n\n" })));
+          savedState.current = { docId: id, node: ed.state.doc };
+        }
+        setSaved(true);
+      })();
+    });
+  }, [controller, saveNow, setSaved]);
 
   // First load: reopen the last doc, or start a new one with setup.
   useEffect(() => {
@@ -808,9 +969,13 @@ export default function App() {
       if (cancelled) return;
       setDocs(all);
       const found = (last && all.find((d) => d.id === last)) || all[0];
-      if (IS_DESKTOP && all.length) setHome(true);
+      const fresh = !found && !((IS_DESKTOP || IS_SITE) && all.length);
+      if ((IS_DESKTOP || IS_SITE) && all.length) setHome(true);
       else if (found) await openDoc(found);
       else await createDoc();
+      // The first time Inkling is opened, Inky shows what's here. On the website
+      // that's a new account, not every browser you sign in on.
+      if (!cancelled && !tourSeen() && (!IS_SITE || all.every(isBlankPaper))) setOverlay({ kind: "tour", first: true, setup: fresh });
     })();
     // Keep checking: the API server may start after the client, or restart.
     const check = () => void api.health().then((h) => !cancelled && setAiMode(h ? h.mode : "offline"));
@@ -836,12 +1001,43 @@ export default function App() {
   }, [saveNow]);
 
   // ---- setup ----
+  /** The requirements and word count in an assignment, worked out in the background. */
+  const readAssignment = useCallback(
+    (assignment: string) => {
+      const docId = docRef.current?.id;
+      setupCtrl.current?.abort();
+      const ctrl = new AbortController();
+      setupCtrl.current = ctrl;
+      setReadingSetup(true);
+      void api.setup({ assignment }, ctrl.signal).then((r) => {
+        if (setupCtrl.current === ctrl) setReadingSetup(false);
+        if (!r.ok || docRef.current?.id !== docId) return;
+        patchDoc((d) => ({
+          ...d,
+          setup: {
+            ...d.setup,
+            requirements: r.data.requirements.slice(0, 8).map((text, i) => ({ id: `r${i + 1}`, text })),
+            wordTarget: r.data.wordTarget ?? undefined,
+          },
+          coverage: { ...d.coverage, requirements: {} },
+        }));
+        void saveNow().then(() => {
+          // If there's already a draft, check it against the new list.
+          if (editorRef.current && wordCount(editorRef.current.getText()) > 0) void refreshCoverage();
+        });
+      });
+    },
+    [patchDoc, refreshCoverage, saveNow],
+  );
   const submitSetup = useCallback(
     (s: SetupInput) => {
       const cur = docRef.current;
       if (!cur) return;
-      const assignmentChanged = s.assignment !== cur.setup.assignment;
-      const { sourceFolder, mode, features, ...fields } = s;
+      // One Inky filled in hasn't been read yet, though it's what the paper already has.
+      const unread = overlayRef.current?.kind === "setup" && overlayRef.current.isNew;
+      const assignmentChanged = s.assignment !== cur.setup.assignment || (unread && !!s.assignment);
+      const { sourceFolder, mode, features, page, ...fields } = s;
+      if (page) editorRef.current?.commands.setContent(page.content);
       localStorage.setItem(MODE_KEY, mode);
       patchDoc((d) => ({
         ...d,
@@ -859,32 +1055,9 @@ export default function App() {
       closeOverlay();
       void saveNow();
 
-      if (assignmentChanged && s.assignment) {
-        setupCtrl.current?.abort();
-        const ctrl = new AbortController();
-        setupCtrl.current = ctrl;
-        const docId = cur.id;
-        setReadingSetup(true);
-        void api.setup({ assignment: s.assignment }, ctrl.signal).then((r) => {
-          if (setupCtrl.current === ctrl) setReadingSetup(false);
-          if (!r.ok || docRef.current?.id !== docId) return;
-          patchDoc((d) => ({
-            ...d,
-            setup: {
-              ...d.setup,
-              requirements: r.data.requirements.slice(0, 8).map((text, i) => ({ id: `r${i + 1}`, text })),
-              wordTarget: r.data.wordTarget ?? undefined,
-            },
-            coverage: { ...d.coverage, requirements: {} },
-          }));
-          void saveNow().then(() => {
-            // If there's already a draft, check it against the new list.
-            if (editorRef.current && wordCount(editorRef.current.getText()) > 0) void refreshCoverage();
-          });
-        });
-      }
+      if (assignmentChanged && s.assignment) readAssignment(s.assignment);
     },
-    [closeOverlay, patchDoc, refreshCoverage, saveNow],
+    [closeOverlay, patchDoc, readAssignment, saveNow],
   );
 
   /** Fills in what the writer kept from a plan made elsewhere. */
@@ -928,6 +1101,108 @@ export default function App() {
     store.saveSettings(s);
   }, []);
 
+  // ---- what the chat may change ----
+  editEnv.current = {
+    doc: () => docRef.current,
+    editor: () => editorRef.current,
+    patchDoc,
+    saved: () => {
+      void saveNow();
+      void refreshCoverage();
+    },
+    readAssignment,
+    sources: () => sourcesRef.current.getList(),
+    editSource: sources.edit,
+    view: () => viewRef.current,
+    setView,
+    kinds: () => kindsRef.current,
+    setKinds,
+    settings: () => settingsRef.current,
+    setSettings,
+    format: () => docRef.current?.format ?? blankFront(citeCtx.current.style),
+    setFormat: (f) => {
+      localStorage.setItem(STYLE_KEY, f.style);
+      patchDoc((d) => ({ ...d, format: f }));
+      scheduleSave();
+    },
+    keepVersion: async () => {
+      const d = docRef.current;
+      const ed = editorRef.current;
+      if (!d || !ed || ed.isDestroyed || ed.isEmpty) return;
+      const content = ed.getJSON();
+      // It's kept already, so the save after the change needn't.
+      skipCut.current = true;
+      await store.addVersion({ docId: d.id, at: Date.now(), reason: "before", words: wordCount(contentText(content)), content }).catch(() => {});
+    },
+    run: (id) => runAction(id),
+    onUndo: (id, undo) => void undos.current.set(id, undo),
+    askInky: (request) => {
+      const slot = inkyRef.current.slots[0];
+      if (!slot || !inkyRef.current.send(slot.thread, request, "chat")) return `${getMe().name} is busy with something else. Tell the student to ask again in a moment.`;
+      setInkyOpen(true);
+      return null;
+    },
+  };
+  const undoChange = (id: string, of = chats) => {
+    const why = undos.current.get(id)?.();
+    if (why) return void toast(why, why.includes("Earlier versions") ? { action: { label: "See versions", run: () => setOverlay({ kind: "versions" }) } } : { kind: "error" });
+    undos.current.delete(id);
+    of.patchChange(id, { undone: true });
+  };
+  /** From a box on the setup, plan or sources screen: the chat takes it from there. */
+  const askChat = (text: string, via?: "inky") => {
+    closeOverlay();
+    setFocusMode(false);
+    flushSync(() => setChatOpen(true));
+    const { slots, busy } = chatsRef.current;
+    const free = slots.find((s) => s.key === chatAt.current && !(s.thread in busy)) ?? slots.find((s) => !(s.thread in busy)) ?? chatsRef.current.beside();
+    if (!free) {
+      if (!via) toast("Every chat is busy. Ask again when one has finished.");
+      return false;
+    }
+    chatsRef.current.send(free.thread, text, via);
+    requestAnimationFrame(() => focusChat(free.key));
+    return true;
+  };
+  const openById = async (id: string): Promise<boolean> => {
+    if (id !== docRef.current?.id) {
+      const d = await store.getDoc(id);
+      if (!d) return false;
+      setHome(false);
+      await openDoc(d);
+    } else {
+      setOverlay(null);
+      setHome(false);
+    }
+    return true;
+  };
+  inkyEnv.current = {
+    ...editEnv.current,
+    openDoc: () => docRef.current,
+    papers: () => inkyPapers.current,
+    openPaper: openById,
+    newPaper: async (p) => {
+      setHome(false);
+      await createDoc(p);
+    },
+    askPaper: async (id, request) => {
+      if (!(await openById(id))) return "That paper isn't there any more.";
+      // Its page and its chats take a moment to load.
+      const loaded = () => docRef.current?.id === id && chatsRef.current.ready === id && !!editorRef.current && !editorRef.current.isDestroyed;
+      for (let i = 0; i < 100 && !loaded(); i++) await new Promise((r) => setTimeout(r, 50));
+      if (!loaded()) return "The paper took too long to open. Ask them to try again.";
+      return askChat(request, "inky") ? null : "Every chat in that paper is busy. Ask them to try again in a moment.";
+    },
+  };
+  const openInky = () => {
+    flushSync(() => setInkyOpen(true));
+    inkyInput.current?.focus();
+  };
+  const closeInky = () => {
+    flushSync(() => setInkyOpen(false));
+    closeOverlay(); // gives the page, or Home, the cursor back
+  };
+
   // ---- utility commands ----
   const utilityRef = useRef<(cmd: CommandId) => void>(() => {});
   // Overlays open synchronously (flushSync, and the focus trap moves focus in a
@@ -956,14 +1231,16 @@ export default function App() {
       case "chat":
         // Opens the chat (if hidden) and moves the cursor into it.
         flushSync(() => setChatOpen(true));
-        popWin.current.chat?.focus(); // popped out: bring its window forward
-        chatInputRef.current?.focus();
+        focusChat();
         break;
       case "setup":
         flushSync(() => setOverlay({ kind: "setup", isNew: false }));
         break;
       case "settings":
         flushSync(() => setOverlay({ kind: "settings" }));
+        break;
+      case "inky":
+        openInky();
         break;
     }
   };
@@ -1098,7 +1375,6 @@ export default function App() {
   const updateRef = useRef(update);
   updateRef.current = update;
   const doUpdate = useCallback(() => updateNow(updateRef.current, async () => void (await saveNow())), [saveNow]);
-  const toldAbout = useRef<string | null>(null);
   useEffect(() => {
     if (!update) return;
     if (update.justUpdatedFrom) {
@@ -1110,19 +1386,14 @@ export default function App() {
       });
       void desktop?.dismissUpdated();
     }
-    if (update.status === "available" && update.latest && toldAbout.current !== update.latest.version) {
-      toldAbout.current = update.latest.version;
-      toast(`Inkling ${update.latest.version} is out.`, { ms: 12_000, action: { label: "Update now", run: () => void doUpdate() } });
-    }
-  }, [update, doUpdate]);
+  }, [update]);
 
   // ---- every action (toolbar, palette, menu, shortcuts) ----
   const homeRef = useRef(home);
   homeRef.current = home;
   const runAction = (id: ActionId) => {
     const ed = editorRef.current && !editorRef.current.isDestroyed ? editorRef.current : null;
-    const always: ActionId[] = ["new", "home", "open-file", "backup", "theme-light", "theme-dark", "theme-system", "update-now"];
-    if (homeRef.current && !always.includes(id)) {
+    if (homeRef.current && !NEEDS_NO_PAPER.has(id)) {
       if (!docRef.current) return;
       setHome(false);
     }
@@ -1150,6 +1421,10 @@ export default function App() {
       case "documents":
       case "cite":
         utilityRef.current(id);
+        break;
+      case "panel-arrange":
+      case "kinds":
+        setOverlay({ kind: "settings", section: "kinds" });
         break;
       case "open-file":
         paperInput.current?.click();
@@ -1192,8 +1467,25 @@ export default function App() {
       case "settings":
         setOverlay({ kind: "settings", section: "appearance" });
         break;
+      case "inky":
+        setFocusMode(false);
+        openInky();
+        break;
+      case "inky-look":
+        setOverlay({ kind: "settings", section: "inky" });
+        break;
+      case "requests":
+        setOverlay({ kind: "requests" });
+        break;
       case "ai-key":
         setOverlay({ kind: "settings", focusAi: true });
+        break;
+      case "account":
+      case "online":
+        setOverlay({ kind: "settings", section: "account" });
+        return;
+      case "usage":
+        setOverlay({ kind: "settings", section: "usage" });
         break;
       case "updates":
         setOverlay({ kind: "settings", section: "updates" });
@@ -1218,6 +1510,9 @@ export default function App() {
         break;
       case "shortcuts":
         setOverlay({ kind: "help" });
+        break;
+      case "tour":
+        setOverlay({ kind: "tour" });
         break;
       case "focus":
         if (!focusModeRef.current)
@@ -1307,7 +1602,7 @@ export default function App() {
         const was = viewRef.current.aiCheck;
         setView((v) => ({ ...v, aiCheck }));
         if (was === "off" && aiCheck !== "off")
-          toast("AI proofreading is on. Each paragraph goes to Claude once you finish it.", { kind: "success", ms: 7000 });
+          toast("AI proofreading is on. Each paragraph goes to your AI provider once you finish it.", { kind: "success", ms: 7000 });
         break;
       }
       case "proof-fix-all": {
@@ -1353,6 +1648,7 @@ export default function App() {
       else if (!e.shiftKey && !e.altKey && k === "o") id = "open-file";
       else if (!e.shiftKey && e.altKey && !e.getModifierState("AltGraph") && k === "c") id = "cite";
       else if (!e.shiftKey && !e.altKey && k === ",") id = "settings";
+      else if (!e.shiftKey && !e.altKey && k === "j") id = "inky";
       if (!id) return;
       // Ctrl+K is a link only in the draft (the chat and other boxes keep it).
       if (id === "link" && !editorRef.current?.view.hasFocus()) return;
@@ -1362,7 +1658,7 @@ export default function App() {
         return;
       }
       // Other screens keep their own keys; Home only answers Home.
-      if (overlayRef.current || (homeRef.current && id !== "home" && id !== "open-file")) return;
+      if (overlayRef.current || (homeRef.current && !(["home", "open-file", "settings", "inky"] as ActionId[]).includes(id))) return;
       e.preventDefault();
       e.stopPropagation();
       runRef.current(id);
@@ -1379,22 +1675,83 @@ export default function App() {
     };
   }, [closeOverlay]);
 
+  // ---- what Inky looks like now ----
+  const greeted = useRef(false);
+  useEffect(() => {
+    if (!home || greeted.current) return;
+    greeted.current = true;
+    showMoment("wave", 3600);
+  }, [home, showMoment]);
+  const target = doc?.setup.wordTarget;
+  const lastWords = useRef({ id: "", words: 0 });
+  useEffect(() => {
+    const { id, words: before } = lastWords.current;
+    lastWords.current = { id: doc?.id ?? "", words };
+    // Reached by writing, not by opening the paper.
+    if (target && id === doc?.id && before < target && words >= target && words - before <= 50) showMoment("done", 3200);
+  }, [words, doc?.id, target, showMoment]);
+  const at = (c: typeof chats): Mood | null => {
+    const now = Object.entries(c.busy);
+    if (!now.length) return null;
+    const writing = now.some(([thread, doing]) => doing || c.threads.find((t) => t.id === thread)?.messages.at(-1)?.content);
+    return writing ? "write" : "think";
+  };
+  const reading = readingSetup || sources.list.some((x) => x.status === "reading");
+  const inkyMood: Mood = at(inky) ?? moment ?? (aiMode === "offline" ? "sleep" : home && !docs.length ? "wave" : "calm");
+  const paperMood: Mood = at(chats) ?? at(inky) ?? (reading ? "read" : (moment ?? (aiMode === "offline" ? "sleep" : "calm")));
+  /** Over Home or the page, never over a dialog; what's typed in it stays while one is open. */
+  const inkyDock = (
+    <div className={`inky-dock${home ? " at-home" : ""}`} hidden={!!overlay || (!home && focusMode)}>
+      {inkyOpen && (
+        <InkyPanel
+          chats={inky}
+          inputRef={inkyInput}
+          mood={inkyMood}
+          demo={aiMode === "mock"}
+          offline={aiMode === "offline"}
+          onAddKey={() => runAction("ai-key")}
+          onClose={closeInky}
+          onUndo={(id) => undoChange(id, inky)}
+          canUndo={(id) => undos.current.has(id)}
+          onSee={(id) => runAction(id)}
+        />
+      )}
+      {home && !inkyOpen && <InkyButton mood={inkyMood} size={76} open={false} onClick={openInky} label={docs.length ? undefined : `Ask ${me.name}`} />}
+    </div>
+  );
+
+  /** Only when the account doesn't have everything and won't soon. */
+  const syncTrouble = !sync.on ? null : sync.state === "signedOut" ? "signed out · sign in" : sync.state === "full" ? "account full" : sync.state === "offline" && sync.waiting ? "not synced yet" : null;
+
+  const updateNotice = (
+    <UpdateNotice
+      update={update}
+      hidden={!!overlay || (!home && focusMode)}
+      place={home ? "home" : view.toolbar ? "bars" : "top"}
+      onUpdate={doUpdate}
+      onNotes={() => runAction("updates")}
+    />
+  );
+
   const homeScreen = home ? (
       <HomeScreen
         docs={docs}
         currentId={doc?.id}
         trigger={settings.trigger}
         onOpenFile={(f) => void openPaperFile(f)}
-        onSettings={doc ? () => runAction("settings") : undefined}
+        onSettings={() => runAction("settings")}
         onDelete={(id) => void deletePaper(id)}
         onDuplicate={(id) => void duplicatePaper(id)}
         onBackup={() => runAction("backup")}
-        onHelp={() => {
-          if (doc) {
-            setHome(false);
-            setOverlay({ kind: "help" });
-          } else void createDoc().then(() => setOverlay({ kind: "help" }));
-        }}
+        onHelp={() => runAction("shortcuts")}
+        online={account && !IS_SITE ? sync.online : undefined}
+        accountNote={
+          account ? (
+            <button type="button" className="link-btn" onClick={() => runAction("account")} title={syncWords(sync)} data-testid="home-account">
+              {syncTrouble ?? account.email}
+            </button>
+          ) : null
+        }
         updateNote={
           updateReady ? (
             <>
@@ -1448,10 +1805,77 @@ export default function App() {
       }}
     />
   );
+  // These two also open over Home, with or without a paper behind it.
+  const appOverlays = (
+    <div className={home ? "over-home" : "contents"}>
+      {overlay?.kind === "help" && <HelpOverlay settings={settings} onTour={() => setOverlay({ kind: "tour" })} onClose={closeOverlay} />}
+      {overlay?.kind === "tour" && (
+        <Tour
+          settings={settings}
+          onSettings={setSettings}
+          view={view}
+          onView={setView}
+          mode={doc && overlay.setup ? modeOf(doc.mode).id : modeOf(isMode(localStorage.getItem(MODE_KEY)) ? (localStorage.getItem(MODE_KEY) as WritingMode) : undefined).id}
+          onMode={(m) => {
+            localStorage.setItem(MODE_KEY, m);
+            // The paper that's waiting behind the walkthrough is the first of them.
+            if (overlay.setup) patchDoc((d) => ({ ...d, mode: m === "essay" ? undefined : m }));
+          }}
+          style={lastStyle()}
+          onStyle={(s) => localStorage.setItem(STYLE_KEY, s)}
+          demo={aiMode === "mock"}
+          last={overlay.setup ? "Start a paper" : "Done"}
+          onAiChanged={() => void api.health().then((h) => setAiMode(h ? h.mode : "offline"))}
+          onClose={() => (overlay.setup ? setOverlay({ kind: "setup", isNew: true }) : closeOverlay())}
+        />
+      )}
+      {overlay?.kind === "requests" && <RequestsOverlay onClose={closeOverlay} />}
+      {overlay?.kind === "settings" && (
+        <SettingsOverlay
+          section={overlay.section}
+          update={update}
+          saveFirst={async () => void (await saveNow())}
+          onDocx={() => void exportDocx()}
+          onPdf={() => void exportPdf()}
+          onRequests={() => setOverlay({ kind: "requests" })}
+          onTour={() => setOverlay({ kind: "tour" })}
+          hasPaper={!!doc}
+          kinds={kinds}
+          onKinds={setKinds}
+          mode={doc ? modeOf(doc.mode).id : undefined}
+          settings={settings}
+          onChange={setSettings}
+          view={view}
+          onView={setView}
+          focusAi={overlay.focusAi}
+          onAiChanged={() => void api.health().then((h) => setAiMode(h ? h.mode : "offline"))}
+          onClose={closeOverlay}
+          onCopy={copyRich}
+          onMarkdown={downloadMarkdown}
+          onExportLog={exportLog}
+          onBackup={backupAll}
+          onRestore={async (file) => {
+            try {
+              await saveNow();
+              const r = await store.importAll(JSON.parse(await file.text()));
+              setDocs(await store.listDocs());
+              const parts = [`${r.added} added`, r.updated ? `${r.updated} updated` : "", r.kept ? `${r.kept} already here (kept)` : ""];
+              return `Restored: ${parts.filter(Boolean).join(", ")}. Open them from Home (${IS_MAC ? "⌘" : "Ctrl"}+Shift+H).`;
+            } catch (err) {
+              return err instanceof SyntaxError ? "That file isn't an Inkling backup." : String((err as Error).message ?? err);
+            }
+          }}
+        />
+      )}
+    </div>
+  );
   if (!doc)
     return homeScreen ? (
       <>
         {homeScreen}
+        {inkyDock}
+        {updateNotice}
+        {appOverlays}
         {paperPicker}
         <Toasts />
       </>
@@ -1459,18 +1883,19 @@ export default function App() {
       <Loading />
     );
 
+  /** A chat showing beside the page, not only in windows of their own. */
+  const chatDocked = chatOpen && chats.slots.some((s) => !popped[popName(s)]);
   const nextUp = nextUpOf(doc);
   /** A draft with headings and no plan yet: the plan opens on them. */
   const draftPlan = overlay?.kind === "plan" && editor && !doc.plan?.length ? planFromDraft(editor.state.doc) : [];
-  const target = doc.setup.wordTarget;
   const title = titleIn(doc.content);
   const front = frontOf(doc.format, title);
   const features = featuresOf(doc, {
-    assignment: !!doc.setup.assignment,
+    assignment: !!doc.setup.assignment || doc.setup.requirements.length > 0,
     thesis: !!doc.setup.thesis || doc.setup.points.length > 0,
     plan: !!doc.plan?.length,
     sources: sources.list.length > 0,
-  });
+  }, kinds[modeOf(doc.mode).id]?.features);
 
   return (
     <div
@@ -1489,42 +1914,67 @@ export default function App() {
       }
     >
       <style>{pageCss(doc.format, title, fontOf(view.font).css)}</style>
-      {chatOpen &&
-        !focusMode &&
-        (() => {
-          const panel = (
-            <ChatPanel
-              ref={chatInputRef}
-              chat={chat}
-              contextLine={chatContextLine(doc, sources.list.length, words)}
-              popped={popped.chat}
-              onPop={() => togglePop("chat")}
-              onBack={() => {
-                if (Date.now() - chatEscAt.current < 700) {
-                  chatEscAt.current = 0;
-                  setChatOpen(false);
-                } else {
-                  chatEscAt.current = Date.now();
-                }
-                if (popped.chat) window.focus();
-                focusEditor();
-              }}
-            />
-          );
-          return popped.chat ? (
-            <PopOut
-              name="chat"
-              title="Chat · Inkling"
-              onClosed={() => setPopped((p) => ({ ...p, chat: false }))}
-              onWindow={(w) => (popWin.current.chat = w)}
-            >
-              {panel}
-            </PopOut>
-          ) : (
-            panel
-          );
-        })()}
-      {chatOpen && !popped.chat && !focusMode && (
+      {chatOpen && !focusMode && (
+        <div className={`chats${chatDocked ? "" : " none"}`}>
+          <div className="chats-in">
+            {chats.slots.map((slot) => {
+              const name = popName(slot);
+              const panel = (
+                <ChatPanel
+                  key={slot.key}
+                  chats={chats}
+                  slot={slot}
+                  inputRef={(el) => {
+                    if (el) chatInputs.current.set(slot.key, el);
+                    else chatInputs.current.delete(slot.key);
+                  }}
+                  contextLine={chatContextLine(doc, sources.list.length, words)}
+                  popped={popped[name]}
+                  onPop={() => togglePop(name)}
+                  onFocusChat={() => (chatAt.current = slot.key)}
+                  onClose={() => {
+                    if (chats.slots.length > 1) {
+                      chats.close(slot.key);
+                      setPopped((p) => ({ ...p, [name]: false }));
+                    } else setChatOpen(false);
+                    if (popped[name]) window.focus();
+                    focusEditor();
+                  }}
+                  onBeside={() => {
+                    let next: Slot | null = null;
+                    flushSync(() => (next = chats.beside()));
+                    if (next) focusChat((next as Slot).key);
+                  }}
+                  onUndo={undoChange}
+                  canUndo={(id) => undos.current.has(id)}
+                  onSee={(id) => {
+                    if (popped[name]) window.focus();
+                    runAction(id);
+                  }}
+                  onBack={() => {
+                    if (Date.now() - chatEscAt.current < 700) {
+                      chatEscAt.current = 0;
+                      setChatOpen(false);
+                    } else {
+                      chatEscAt.current = Date.now();
+                    }
+                    if (popped[name]) window.focus();
+                    focusEditor();
+                  }}
+                />
+              );
+              return popped[name] ? (
+                <PopOut key={slot.key} name={name} title="Chat · Inkling" onClosed={() => setPopped((p) => ({ ...p, [name]: false }))} onWindow={(w) => (popWin.current[name] = w)}>
+                  {panel}
+                </PopOut>
+              ) : (
+                panel
+              );
+            })}
+          </div>
+        </div>
+      )}
+      {chatDocked && !focusMode && (
         <Resizer
           side="chat"
           label="Chat width"
@@ -1687,7 +2137,12 @@ export default function App() {
                 demo AI · add key
               </button>
             )}
-            {aiMode === "offline" && <span className="tag warn">server offline</span>}
+            {aiMode === "offline" && !syncTrouble && <span className="tag warn">{IS_SITE ? "offline" : "server offline"}</span>}
+            {syncTrouble && (
+              <button type="button" className="tag demo-tag warn" tabIndex={-1} title={syncWords(sync)} onMouseDown={(e) => e.preventDefault()} onClick={() => runAction("account")} data-testid="sync-trouble">
+                {syncTrouble}
+              </button>
+            )}
             <ViewControls view={view} onChange={setView} />
             <span className={`save ${saved ? "" : "dirty"}`} aria-label={saved ? "Saved" : "Saving"} />
             <span className="words-wrap">
@@ -1706,6 +2161,7 @@ export default function App() {
               </button>
               {statsOpen && <StatsPopover text={plainText()} words={words} target={target} onClose={() => setStatsOpen(false)} />}
             </span>
+            {!home && <InkyButton mood={paperMood} size={26} open={inkyOpen} onClick={() => (inkyOpen ? closeInky() : openInky())} />}
           </span>
         </footer>
       </main>
@@ -1715,7 +2171,7 @@ export default function App() {
           side="panel"
           label="Side panel width"
           width={view.panelWidth}
-          other={chatOpen && !popped.chat ? view.chatWidth : 0}
+          other={chatDocked ? view.chatWidth : 0}
           defaultWidth={DEFAULT_VIEW.panelWidth}
           onChange={(w) => setView((v) => ({ ...v, panelWidth: w }))}
         />
@@ -1745,6 +2201,9 @@ export default function App() {
           paragraph={place.paragraph}
           planNow={planFor(doc.plan, place.planned)}
           onRelease={focusEditor}
+          order={panelOrder(kinds, doc.mode)}
+          hidden={kinds[modeOf(doc.mode).id]?.hidden ?? []}
+          onArrange={(patch) => setKinds(withKind(kindsRef.current, modeOf(doc.mode).id, patch))}
         />
           );
           return popped.panel ? (
@@ -1772,9 +2231,12 @@ export default function App() {
           sourceNames={sources.list.map((s) => s.name)}
           opening={sources.opening}
           suggestedFolder={suggestFolder(doc)}
+          own={kinds}
           onAddFiles={sources.addFiles}
           onSubmit={submitSetup}
-          onImport={() => setOverlay({ kind: "plan-import" })}
+          onImport={(text) => setOverlay({ kind: "plan-import", text })}
+          onReadPage={readPaperFile}
+          onAsk={(text) => askChat(`About my paper's setup: ${text}`)}
           onClose={closeOverlay}
         />
       )}
@@ -1794,6 +2256,7 @@ export default function App() {
             closeOverlay();
           }}
           onImport={() => setOverlay({ kind: "plan-import" })}
+          onAsk={(text) => askChat(`About my plan: ${text}`)}
         />
       )}
       {overlay?.kind === "plan-import" && <PlanImport key={doc.id} doc={doc} text={overlay.text} onApply={applyPlan} onClose={closeOverlay} />}
@@ -1825,6 +2288,7 @@ export default function App() {
           onStartDone={() => (overlay.cite ? setOverlay({ kind: "cite" }) : closeOverlay())}
           onDetails={sources.setDetails}
           onAddManual={sources.addManual}
+          onAsk={(text) => askChat(`About my sources: ${text}`)}
         />
       )}
       {overlay?.kind === "cite" && editor && (
@@ -1884,39 +2348,10 @@ export default function App() {
       {overlay?.kind === "palette" && (
         <CommandPalette settings={settings} desktop={IS_DESKTOP} onRun={runAction} onClose={closeOverlay} />
       )}
-      {overlay?.kind === "help" && <HelpOverlay settings={settings} onClose={closeOverlay} />}
-      {overlay?.kind === "settings" && (
-        <SettingsOverlay
-          section={overlay.section}
-          update={update}
-          saveFirst={async () => void (await saveNow())}
-          onDocx={() => void exportDocx()}
-          onPdf={() => void exportPdf()}
-          settings={settings}
-          onChange={setSettings}
-          view={view}
-          onView={setView}
-          focusAi={overlay.focusAi}
-          onAiChanged={() => void api.health().then((h) => setAiMode(h ? h.mode : "offline"))}
-          onClose={closeOverlay}
-          onCopy={copyRich}
-          onMarkdown={downloadMarkdown}
-          onExportLog={exportLog}
-          onBackup={backupAll}
-          onRestore={async (file) => {
-            try {
-              await saveNow();
-              const r = await store.importAll(JSON.parse(await file.text()));
-              setDocs(await store.listDocs());
-              const parts = [`${r.added} added`, r.updated ? `${r.updated} updated` : "", r.kept ? `${r.kept} already here (kept)` : ""];
-              return `Restored: ${parts.filter(Boolean).join(", ")}. Open them from Home (${IS_MAC ? "⌘" : "Ctrl"}+Shift+H).`;
-            } catch (err) {
-              return err instanceof SyntaxError ? "That file isn't an Inkling backup." : String((err as Error).message ?? err);
-            }
-          }}
-        />
-      )}
       {homeScreen}
+      {inkyDock}
+      {updateNotice}
+      {appOverlays}
       {paperPicker}
       <Toasts />
     </div>

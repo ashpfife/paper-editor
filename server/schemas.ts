@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { PARAGRAPH_TYPES, type ParagraphType } from "../shared/api";
 
 // What the model must return for each endpoint. Length rules that a schema
 // can't express are enforced in handlers.ts with shared/rules.ts.
@@ -73,6 +74,22 @@ export const SourceOut = z.object({
 export const SetupOut = z.object({
   requirements: z.array(z.string()).describe("Up to 8 short requirements, each under 15 words."),
   wordTarget: z.number().int().nullable().describe("The word count the assignment asks for, or null if none is stated."),
+});
+
+/** A rough plan sorted into the paper's fields. */
+export const PlanOut = z.object({
+  assignment: z.string().describe("The assignment, word for word, or empty."),
+  thesis: z.string().describe("The thesis (or premise, question, subject) in the writer's words, or empty."),
+  points: z.array(z.string()).describe("The main points or events, in order; empty if there are none."),
+  paragraphs: z.array(
+    z.object({
+      type: z.enum(PARAGRAPH_TYPES.map((t) => t.id) as [ParagraphType, ...ParagraphType[]]),
+      idea: z.string().describe("The main thing in it, in one line, or empty."),
+      goal: z.string().describe("What it has to do, only if the plan says; otherwise empty."),
+      info: z.string().describe("Evidence, quotes, figures and notes, one per line, or empty."),
+      section: z.string().describe("The title of the section this paragraph is the first in; empty for every other paragraph."),
+    }),
+  ),
 });
 
 /** Stage one of reading a source: a pool of passages, read without the thesis. */

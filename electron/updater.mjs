@@ -30,6 +30,8 @@ const RELEASES = `https://github.com/${REPO}/releases`;
 const API_LATEST = `https://api.github.com/repos/${REPO}/releases/latest`;
 /** How often to look for a new version while the app is open. */
 const CHECK_EVERY_MS = 4 * 60 * 60 * 1000;
+/** ...and again sooner when a release is out but this system's files aren't in it yet. */
+const FILES_AGAIN_MS = 15 * 60 * 1000;
 const isMac = process.platform === "darwin";
 
 /**
@@ -115,11 +117,21 @@ function macBundle() {
 
 let checking = null;
 
-async function check() {
+/**
+ * A release is public as soon as the first system's build is done, so this
+ * one's files can come a few minutes later. Each build uploads this file last.
+ */
+export function hasFilesFor(names, platform, arch) {
+  if (platform === "darwin") return names.some((n) => n.endsWith(`-${arch === "arm64" ? "arm64" : "x64"}.zip`));
+  return names.includes(platform === "win32" ? "latest.yml" : "latest-linux.yml");
+}
+
+/** `quiet`: a look for something newer still, while a new version is already on offer. */
+async function check(quiet = false) {
   if (checking) return checking;
   checking = (async () => {
     if (state.status === "downloading" || state.status === "ready") return state;
-    set({ status: "checking", error: undefined });
+    if (!quiet) set({ status: "checking", error: undefined });
     try {
       const r = await fetch(API_LATEST, {
         headers: { accept: "application/vnd.github+json", "user-agent": "Paper-Editor-updater" },
@@ -128,7 +140,9 @@ async function check() {
       if (!r.ok) throw new Error(r.status === 403 ? "GitHub is busy right now. Try again in a while." : `GitHub answered ${r.status}.`);
       const rel = await r.json();
       const version = String(rel.tag_name ?? "").replace(/^v/i, "");
-      assets = Array.isArray(rel.assets) ? rel.assets : [];
+      const files = Array.isArray(rel.assets) ? rel.assets : [];
+      // Update now was pressed meanwhile: leave the download be.
+      if (state.status === "downloading" || state.status === "ready") return state;
       const latest = {
         version,
         notes: String(rel.body ?? "").trim(),
@@ -136,9 +150,14 @@ async function check() {
         date: rel.published_at,
       };
       const newer = version && compareVersions(version, app.getVersion()) > 0;
+      if (newer && state.canInstall && !hasFilesFor(files.map((a) => String(a.name)), process.platform, process.arch)) {
+        if (state.autoCheck) setTimeout(() => void check(state.status === "available"), FILES_AGAIN_MS).unref?.();
+        throw new Error(`Inkling ${version} has just come out, and its files are still being added. Try again in a few minutes.`);
+      }
+      assets = files;
       set({ status: newer ? "available" : "none", latest, checkedAt: Date.now() });
     } catch (err) {
-      set({ status: "error", error: friendly(err), checkedAt: Date.now() });
+      if (!quiet) set({ status: "error", error: friendly(err), checkedAt: Date.now() });
     }
     return state;
   })();
@@ -303,7 +322,9 @@ export function setUpUpdates(trusted) {
   );
 
   const auto = () => {
-    if (state.autoCheck && (state.status === "idle" || state.status === "none" || state.status === "error")) void check();
+    if (!state.autoCheck) return;
+    if (state.status === "available") void check(true);
+    else if (state.status === "idle" || state.status === "none" || state.status === "error") void check();
   };
   setTimeout(auto, 8_000);
   setInterval(auto, CHECK_EVERY_MS).unref?.();

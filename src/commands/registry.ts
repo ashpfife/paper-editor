@@ -33,6 +33,7 @@ export const COMMANDS: CommandDef[] = [
   { id: "cite", key: "t", label: "Cite a source or a quote from it", hint: "cite", needsTarget: false, takesModifiers: false, async: false },
   { id: "plan", key: "l", label: "Paragraph plan: a plan and points for each paragraph", hint: "plan", needsTarget: false, takesModifiers: false, async: false },
   { id: "chat", key: "c", label: "Chat about your paper (left side)", hint: "chat", needsTarget: false, takesModifiers: false, async: false },
+  { id: "inky", key: "i", label: "Ask Inky: help with everything outside the paper", hint: "inky", needsTarget: false, takesModifiers: false, async: false },
   { id: "setup", key: "e", label: "Edit setup", hint: "setup", needsTarget: false, takesModifiers: false, async: false },
   { id: "settings", key: ",", label: "Settings", hint: "settings", needsTarget: false, takesModifiers: false, async: false },
 ];

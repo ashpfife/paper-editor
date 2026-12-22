@@ -40,13 +40,13 @@ test("pop out the chat and the side panel", async ({ page }) => {
   const [chatWin] = await Promise.all([page.waitForEvent("popup"), page.getByTestId("chat-pop").click()]);
   const chat = chatWin.getByTestId("popout-chat");
   await expect(chat.getByTestId("chat")).toBeVisible();
-  await expect(page.locator(".app > .chat")).toHaveCount(0);
+  await expect(page.locator(".chats .chat")).toHaveCount(0);
   await chat.getByTestId("chat-input").fill("Is my thesis clear?");
   await chat.getByTestId("chat-input").press("Enter");
   await expect(chat.getByTestId("chat-assistant")).toContainText("Demo mode");
 
   await chatWin.close();
-  await expect(page.locator(".app > .chat")).toBeVisible();
+  await expect(page.locator(".chats .chat")).toBeVisible();
   // The conversation is still there after docking.
   await expect(page.getByTestId("chat-user")).toContainText("Is my thesis clear?");
 

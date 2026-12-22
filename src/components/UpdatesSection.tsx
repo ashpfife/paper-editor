@@ -5,6 +5,7 @@
 
 import { useEffect, useState } from "react";
 import { APP_VERSION, RELEASES_URL, desktop, latestRelease, type UpdateState } from "../lib/desktop";
+import { getLater, isSkipped, isWaiting, setLater, useLater } from "../lib/updateLater";
 import { Icon } from "./Icon";
 
 /** "Update now": download, then save the paper and restart. Shared with the toolbar and the update banner. */
@@ -25,6 +26,9 @@ export function UpdatesSection({ update, saveFirst }: { update: UpdateState | nu
 
 function DesktopUpdates({ s, saveFirst }: { s: UpdateState; saveFirst: () => Promise<void> }) {
   const [busy, setBusy] = useState(false);
+  const later = useLater();
+  const offered = s.status === "available" || s.status === "ready";
+  const skipped = isSkipped(s.latest?.version, later);
   const checked = s.checkedAt ? new Date(s.checkedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : null;
   const go = async () => {
     setBusy(true);
@@ -88,6 +92,16 @@ function DesktopUpdates({ s, saveFirst }: { s: UpdateState; saveFirst: () => Pro
           {s.canInstall
             ? "Your paper is saved first. Inkling closes, installs the new version, and opens again, in about a minute."
             : "This copy can't update itself, so the button opens the download page."}
+        </p>
+      )}
+      {offered && (skipped || isWaiting(later)) && (
+        <p className="muted update-small" data-testid="update-later-note">
+          {skipped
+            ? "You chose to skip this version."
+            : `You'll be reminded ${new Date(later.until!).toLocaleString(undefined, { weekday: "long", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}.`}{" "}
+          <button type="button" className="link-btn" onClick={() => setLater(skipped ? { until: getLater().until } : { skip: getLater().skip })} data-testid="update-ask-again">
+            {skipped ? "Don't skip it" : "Remind me now"}
+          </button>
         </p>
       )}
       <label className="settings-check">

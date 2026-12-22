@@ -6,7 +6,7 @@
   "engines": {
     "node": ">=22.12"
   },
-  "version": "0.3.0",
+  "version": "0.5.0",
   "type": "module",
   "scripts": {
     "start": "node scripts/start.mjs",
@@ -14,9 +14,14 @@
     "dev:server": "tsx watch server/index.ts",
     "dev:client": "vite",
     "build": "tsc --noEmit -p tsconfig.json && vite build",
-    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json && npm run web:types && tsc --noEmit -p web/tsconfig.json",
+    "web:types": "wrangler types worker-configuration.d.ts --strict-vars=false",
+    "web:build": "vite build --mode site",
+    "web:dev": "node scripts/web-dev.mjs",
+    "web:deploy": "npm run web:build && wrangler d1 migrations apply inkling --remote && wrangler deploy",
     "test": "vitest run",
     "test:e2e": "playwright test",
+    "test:web": "playwright test -c playwright.web.config.ts",
     "electron:build": "node scripts/build-electron.mjs",
     "electron": "node scripts/build-electron.mjs && electron .",
     "dist:win": "node scripts/build-electron.mjs && electron-builder --win",
@@ -61,6 +66,7 @@
     "typescript": "^7.0.2",
     "vite": "^8.4.0",
     "vitest": "^5.1.2",
+    "wrangler": "^4.176.2",
     "zod": "^4.6.7"
   },
   "allowScripts": {
@@ -82,11 +88,13 @@
       "electron/**",
       "electron-dist/**",
       "build/icon.png",
+      "build/icon.ico",
       "package.json",
       "!electron/updater.mjs"
     ],
     "asar": true,
     "win": {
+      "icon": "build/icon.ico",
       "target": [
         {
           "target": "nsis",
@@ -105,6 +113,7 @@
       "artifactName": "Inkling-Setup-${version}.${ext}"
     },
     "mac": {
+      "icon": "build/icon.png",
       "target": [
         {
           "target": "dmg",
@@ -125,6 +134,7 @@
       "artifactName": "Inkling-${version}-${arch}.${ext}"
     },
     "linux": {
+      "icon": "build/icon.png",
       "target": [
         "AppImage"
       ],

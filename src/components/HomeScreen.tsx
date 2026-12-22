@@ -1,7 +1,7 @@
-// Home: every paper, newest first, as the page you left it on. Open one, start
-// one, open a Word file, find one, or tidy up (duplicate, delete with undo).
-// The desktop app opens here. Keyboard: arrows move, Enter opens, Delete
-// removes (asks first), / or any letter searches.
+// Home: every paper, newest first, each with a glimpse of its page. A click
+// picks one, a double-click opens it; start one, open a Word file, find one, or
+// tidy up (duplicate, delete with undo). The desktop app opens here. Keyboard:
+// arrows move, Enter opens, Delete removes (asks first), / or any letter searches.
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Doc } from "../types";
@@ -9,6 +9,8 @@ import { wordCount } from "../../shared/rules";
 import { contentText, textBlocks } from "../lib/docText";
 import { PAPER_ACCEPT } from "../lib/openPaper";
 import { Icon, Mark } from "./Icon";
+import { MenuButton } from "./Menu";
+import { Inky } from "./Inky";
 import { APP_VERSION } from "../lib/desktop";
 
 const dateFmt = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
@@ -27,15 +29,15 @@ export function whenLabel(ms: number, now = Date.now()): string {
   return dateFmt.format(d);
 }
 
-/** The top of the paper, drawn small. */
+/** A glimpse of the top of the paper, drawn small. Its height is the card's, never the text's. */
 function MiniPage({ content }: { content: unknown }) {
-  const blocks = useMemo(() => textBlocks(content, 14), [content]);
+  const blocks = useMemo(() => textBlocks(content, 6), [content]);
   return (
     <span className="mini" aria-hidden="true">
       {blocks.length ? (
         blocks.map((b, i) => (
           <span key={i} className={b.kind === "heading" ? "mini-h" : "mini-p"}>
-            {b.text.slice(0, 700)}
+            {b.text.slice(0, 260)}
           </span>
         ))
       ) : (
@@ -59,6 +61,8 @@ export function HomeScreen({
   onHelp,
   onSettings,
   updateNote,
+  accountNote,
+  online,
   trigger,
 }: {
   docs: Doc[];
@@ -76,9 +80,13 @@ export function HomeScreen({
   /** Set when a paper is open behind the home screen: Esc goes back to it. */
   onBack?: () => void;
   onHelp: () => void;
-  onSettings?: () => void;
+  onSettings: () => void;
   /** e.g. a button to update, shown in the footer. */
   updateNote?: ReactNode;
+  /** The papers that are online, when that's a choice. */
+  online?: Record<string, unknown>;
+  /** Who's signed in, if anyone. */
+  accountNote?: ReactNode;
   /** The command key, for the welcome text. */
   trigger: string;
 }) {
@@ -126,7 +134,6 @@ export function HomeScreen({
     onDelete(id);
     listRef.current?.focus();
   };
-  const totalWords = info.reduce((n, x) => n + x.words, 0);
 
   return (
     <div
@@ -153,7 +160,7 @@ export function HomeScreen({
             <Mark size={42} />
             <div>
               <h1>Inkling</h1>
-              <p className="muted">A hint when you're stuck. The writing stays yours.</p>
+              {docs.length === 0 && <p className="muted">A hint when you're stuck. The writing stays yours.</p>}
             </div>
           </div>
           <div className="home-head-actions">
@@ -162,6 +169,20 @@ export function HomeScreen({
                 <Icon name="back" size={16} /> Back to paper
               </button>
             )}
+            <button type="button" className="icon-btn home-settings" onClick={onSettings} title="Settings (Ctrl+,)" aria-label="Settings" data-testid="home-settings">
+              <Icon name="settings" size={18} />
+            </button>
+            <MenuButton
+              label="More"
+              icon="more"
+              chevron={false}
+              testId="home-more"
+              items={[
+                ...(docs.length ? [{ label: "Back up all papers", icon: "download" as const, onSelect: onBackup, testId: "home-backup" }] : []),
+                { label: "Restore from a backup…", icon: "history", onSelect: () => backupRef.current?.click(), testId: "home-restore" },
+                { label: "How Inkling works", icon: "help", onSelect: onHelp, testId: "home-help" },
+              ]}
+            />
             <button type="button" className="btn" onClick={() => paperRef.current?.click()} title="Word, Markdown or text (Ctrl+O)" data-testid="home-open-file">
               <Icon name="open" size={16} /> Open a file
             </button>
@@ -246,8 +267,8 @@ export function HomeScreen({
                   role="option"
                   aria-selected={index === i}
                   className={`paper-card${lead ? " lead" : ""}${index === i ? " active" : ""}${asking ? " confirming" : ""}`}
-                  onClick={() => !asking && onOpen(d.id)}
-                  onMouseEnter={() => !confirming && setIndex(i)}
+                  onClick={() => !confirming && setIndex(i)}
+                  onDoubleClick={() => !asking && onOpen(d.id)}
                   data-testid="home-doc"
                 >
                   <MiniPage content={d.content} />
@@ -263,11 +284,16 @@ export function HomeScreen({
                     <span className="home-meta">
                       {words.toLocaleString()} words{target ? ` of ${target.toLocaleString()}` : ""} · {whenLabel(d.updatedAt)}
                       {d.id === currentId && <span className="pill">open</span>}
+                      {online?.[d.id] ? (
+                        <span className="pill" title="Also on the website. Change that in Settings, under Account." data-testid="home-online">
+                          online
+                        </span>
+                      ) : null}
                     </span>
                   </div>
                   {asking ? (
-                    <div className="home-confirm" onClick={(e) => e.stopPropagation()} role="alert">
-                      <span>Delete this paper, its sources and chat?</span>
+                    <div className="home-confirm" onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()} role="alert">
+                      <span>Delete this paper, its sources and chat{online?.[d.id] ? ", here and online" : ""}?</span>
                       <span>
                         <button type="button" className="btn btn-sm btn-danger" onClick={() => del(d.id)} data-testid="home-delete-yes">
                           Delete
@@ -278,7 +304,7 @@ export function HomeScreen({
                       </span>
                     </div>
                   ) : (
-                    <div className="home-row-actions" onClick={(e) => e.stopPropagation()}>
+                    <div className="home-row-actions" onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
                       <button
                         type="button"
                         className="icon-btn"
@@ -312,15 +338,18 @@ export function HomeScreen({
 
         {docs.length === 0 && (
           <div className="home-welcome">
+            <Inky mood="wave" size={132} />
+            <div>
             <h2>Welcome to Inkling</h2>
             <p>
               Start a paper and paste in the assignment, or open one you've begun in Word. As you write, press <kbd>{trigger}</kbd>{" "}
               then a letter (or use the buttons along the top) for a synonym, a way to start the next sentence, or ideas for what to
-              say next. Inkling never writes the paper for you.
+              say next. It writes in the page only when you ask it to.
             </p>
             <button type="button" className="link-btn" onClick={onHelp}>
               See how it works
             </button>
+            </div>
           </div>
         )}
 
@@ -328,31 +357,14 @@ export function HomeScreen({
           <span className="muted">
             {docs.length > 0 && (
               <>
-                <kbd>←</kbd> <kbd>→</kbd> move · <kbd>Enter</kbd> open · <kbd>Del</kbd> delete
-                {onBack && (
-                  <>
-                    {" "}
-                    · <kbd>Esc</kbd> back
-                  </>
-                )}{" "}
-                · {totalWords.toLocaleString()} words in all
+                Double-click a paper to open it, or press <kbd>Enter</kbd>
               </>
             )}
           </span>
-          <span className="home-foot-actions">
-            {onSettings && (
-              <button type="button" className="link-btn" onClick={onSettings}>
-                Settings
-              </button>
-            )}
-            {docs.length > 0 && (
-              <button type="button" className="link-btn" onClick={onBackup} data-testid="home-backup">
-                Back up all papers
-              </button>
-            )}
-            <button type="button" className="link-btn" onClick={() => backupRef.current?.click()} data-testid="home-restore">
-              Restore from a backup…
-            </button>
+          <span className="muted home-version">
+            Inkling {APP_VERSION}
+            {updateNote}
+            {accountNote && <> · {accountNote}</>}
           </span>
           <input
             ref={backupRef}
@@ -384,10 +396,6 @@ export function HomeScreen({
             {notice}
           </p>
         )}
-        <p className="home-version muted">
-          Inkling {APP_VERSION}
-          {updateNote}
-        </p>
       </div>
       {dropping && (
         <div className="home-drop" aria-hidden="true">

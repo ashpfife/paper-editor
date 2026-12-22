@@ -3,7 +3,7 @@
 A short guide to how Inkling looks, sounds and behaves, so that every screen,
 message and release feels like one product. The code is the source of truth:
 the colour and type tokens live at the top of `src/styles.css`, and the icon
-in `build/icon.svg`.
+in `build/icon.svg`. Inky is drawn in `src/components/Inky.tsx`.
 
 ## 1. The idea
 
@@ -11,36 +11,76 @@ in `build/icon.svg`.
 
 That's the promise of the app: when you're stuck, it gives you an inkling (a
 word, a way in, a direction), and you do the writing. The name also carries
-*ink*, which is about writing by hand and owning your words.
+*ink*, which is about writing by hand and owning your words. And it's a small
+creature made of ink: **Inky**, who keeps you company while you write.
 
 - **Tagline:** *A hint when you're stuck. The writing stays yours.*
 - **One line:** Inkling is a word processor with a quiet helper for the
-  moments you're stuck. It never writes your sentences for you.
+  moments you're stuck. It writes in the page only when you ask it to.
 - **What we believe:** the writer is the author. Tools should get out of the
   way, explain themselves plainly, and keep your work on your computer.
 
 ## 2. The mark
 
-The icon is an **ink drop** with two marks inside it:
+The icon is **Inky**: a drop of ink with two eyes, a curl at the top, and a
+glowing orange tip.
 
 | Part | Meaning |
 | --- | --- |
-| Ink drop (cream) | the writing, which is yours |
-| Caret, a rounded upright bar (Spark orange) | the cursor, and the `\|` key that asks for a hint |
-| Four-point spark (Spark orange) | the hint, the "inkling" |
+| Ink drop (Ink Blue) | the writing, which is yours |
+| Glowing tip (Spark light) | the hint, the "inkling" |
+| Eyes | someone's there when you're stuck |
 
-It sits on a rounded square tile with an Ink Blue gradient (`#2E4386` →
-`#151C3A`), a soft light from the top left, and a soft shadow under the drop.
+It sits on a rounded square tile with a peach gradient (`#FFF0DE` → `#FFC79E`),
+so the blue stands out on light and dark desktops alike.
 
-- **App icon:** `build/icon.svg` (master), `build/icon.png` (1024 px, made by
-  `scripts/make-icon.mjs`).
-- **Small sizes:** `public/favicon.svg` drops the gradient and glow and keeps
-  the drop and caret. Below 24 px, drop the spark.
-- **In the app:** the toolbar shows the mark in a small Ink Blue tile next to
-  the paper's title.
+- **App icon:** `build/icon.svg` (master, 48 px and up), `build/icon-small.svg`
+  (under 48 px: bigger eyes, no arms, mouth or cheeks), and `build/icon.png` and
+  `build/icon.ico`, both made by `scripts/make-icon.mjs`.
+- **In the app:** the toolbar and Home show the small mark in its peach tile. It's
+  always Ink Blue, whatever the writer has chosen for their own Inky.
 - **Clear space:** at least a quarter of the tile's width on every side.
-- **Don't:** recolour the drop, rotate or stretch the mark, put it on a busy
-  photo, add an outline, or set the word "Inkling" inside the tile.
+- **Don't:** recolour the icon, rotate or stretch it, put it on a busy photo, add
+  an outline, or set the word "Inkling" inside the tile.
+
+### Inky
+
+Inky is the assistant for everything outside a paper. The writer can rename it and
+change its ink (blue, violet, green, berry, charcoal) and what it wears (glasses,
+beret, scarf, bow tie).
+
+| Pose | When |
+| --- | --- |
+| Calm | nothing's happening |
+| Waving | the walkthrough starts, Home opens, or there are no papers yet |
+| Listening | the writer is typing to it |
+| Thinking | a question was sent and nothing has come back |
+| Reading | sources or an assignment are being read |
+| Writing | an answer is arriving, or a change is being made |
+| Idea | a feature request was written down |
+| Done | a reply finished, or the word target was reached |
+| Oops | something didn't work |
+| Asleep | the AI can't be reached |
+
+**Its manners**
+
+- It never sits on the page, never opens by itself while someone writes, and never
+  speaks first, with one exception: the first time Inkling is opened it shows the
+  writer around, in twelve short steps that can be skipped: most of the setup
+  first (the AI's key, its own name and looks, the writer's name, colors, what they
+  write, the spelling check), then what Inkling does. Its place is Home's corner and the bar under the page.
+- It never reads a paper. It knows titles, headings and lengths, and says so in its
+  window. What's in a paper belongs to that paper's chats.
+- It's friendly and fun: glad to be asked, a little cheeky, fond of an ink pun now
+  and then. The useful part still comes first, the joke is never about the writer
+  or their work, and there are no jokes when something went wrong. It's the only
+  part of Inkling that may use an exclamation mark, and it uses few.
+- It calls the writer by name if they're signed in and gave one, now and then, the
+  way a friend would.
+- It stands still when the computer asks for reduced motion, or when its animations
+  are turned off in Settings. It can be hidden there too.
+- It never appears in anything exported or printed.
+- It looks sorry when something fails, never sad at the writer.
 
 **The wordmark** is "Inkling" in the serif (Charter), regular weight, in Ink
 (`#1F1D1A`) or Paper (`#FFFDF8`) on dark. Use title case only: never INKLING,
@@ -58,10 +98,11 @@ helper, highlights of what's new, and the mark. Used sparingly, it means
 | Name | Light | Dark | Use |
 | --- | --- | --- | --- |
 | Ink Blue | `#2F4A8A` | `#93AEEB` | primary actions, links, focus, selection (`--accent`) |
-| Deep Ink | `#22326B` | `#B6C8F3` | pressed and hovered actions, the brand tile (`--accent-strong`, `--brand-tile`) |
+| Deep Ink | `#22326B` | `#B6C8F3` | pressed and hovered actions (`--accent-strong`) |
 | Ink Wash | `#E7EDF8` | `#232F4C` | selected rows, pressed toolbar buttons (`--accent-soft`) |
 | Spark | `#D4613A` | `#F2936B` | the writing helper, the tip, new things (`--spark`) |
-| Spark (logo) | `#E8774B` | `#E8774B` | the caret and spark in the icon only |
+| Spark light | `#FF9A45` | `#FF9A45` | Inky's glowing tip only (`--inky-light`) |
+| Peach | `#FFF0DE` → `#FFC79E` | the same | the tile behind the mark (`--brand-tile`, `--brand-tile-2`) |
 | Spark Wash | `#FBE9E1` | `#3A2620` | the tip bar, helper backgrounds (`--spark-soft`) |
 
 ### Surfaces and text
@@ -122,8 +163,8 @@ easy on the eyes.
   separated by a thin rule.
 - **Shadows:** soft and warm (Graphite-tinted, never pure black): `--shadow-sm`
   for cards, `--shadow` for menus and dialogs, `--sheet-shadow` for the page.
-- **Motion:** short and quiet, 120–200 ms with `--ease`. Nothing bounces.
-  Everything respects *reduce motion*.
+- **Motion:** short and quiet, 120–200 ms with `--ease`. Nothing
+  in the interface bounces; only Inky does. Everything respects *reduce motion*.
 
 ## 6. Components
 
@@ -145,14 +186,24 @@ easy on the eyes.
   a thesis).
 - **Plan:** the writer's words are the largest thing on it. Roles, tools and
   optional boxes stay quiet until a paragraph is in use.
-- **Home:** each paper is a card with the top of its page drawn small. The
-  latest one is the wide card at the top.
+- **Home:** each paper is a card with the top of its page drawn small: a few
+  lines, never the whole page. The latest one is the wide card at the top. One
+  click picks a paper, two open it.
+- **Chat:** what the helper changed is listed under its reply, one line each,
+  with Undo. The writer can always see what was touched and take it back. A chat
+  belongs to one paper. What it or Inky passes to the other says who passed it on.
+- **Inky's window:** the bottom right corner, over Home or beside the page, and
+  never over a dialog. Esc closes it and gives the cursor back.
+- **Feature requests:** kept on the computer. Nothing is posted until the writer
+  submits the form on GitHub.
 - **Buttons:** primary is Ink Blue with white text; secondary is a quiet
   outline; destructive actions use Danger and always offer undo.
 - **Menus and popovers:** Raised surface, 9 px corners, `--shadow`; a tick
   for the current choice; shortcuts right-aligned in Faint.
 - **Toasts:** bottom centre, one line, with an action when one helps ("Undo").
   They go away on their own.
+- **A new version:** a card in the corner, never a dialog. It takes no focus, waits
+  behind dialogs and focus mode, and always has a way to say later.
 - **Dialogs and overlays:** a serif title, one plain sentence under it, and
   the keys at the bottom. Esc always closes.
 - **Focus:** a 2 px Ink Blue ring, always visible when using the keyboard.
@@ -183,14 +234,23 @@ and direct, in the second person.**
 - **Say what happened and what to do next.** Errors say what went wrong in
   plain words and how to fix it. They never blame the writer.
 - **Short words, short sentences.** Write for someone in a hurry, mid-thought.
-- **No hype.** No exclamation marks, no "magic", no "AI-powered".
+- **No hype.** No exclamation marks (except from Inky), no "magic", no "AI-powered".
 - **Never claim authorship.** The helper "suggests", "offers" and "points
-  out". It doesn't "write" or "improve your essay". We never put a full
-  sentence into the writer's paper.
+  out". It doesn't "improve your essay". It puts words in the paper only when
+  the writer asks for them in the chat, marks where they went, and can take
+  them out again. Everywhere else it never adds a full sentence.
 - **Name things the same way everywhere.** Paper (not document or file),
-  sources, the side panel, the writing helper, Settings, Home.
+  sources, the side panel, the writing helper, Settings, Home. Inky is called by
+  the name the writer gave it (`named()` in `src/lib/me.ts`).
 - **Shortcuts are written** `Ctrl+K`, `Ctrl+Shift+>` (`⌘` on a Mac) and shown
   as `<kbd>` keys in the interface.
+
+**Accounts.** Say plainly where papers are: "in this browser and in your
+account", "only on this computer", "online". No paper leaves the computer
+because someone signed in: they choose, paper by paper. The one thing signing in
+starts sharing is token counts, and the sign-in form says so. The status bar speaks only when the account is
+missing something ("not synced yet", "account full", "signed out"), never when
+all is well. Inky waves on the sign-in page and says nothing.
 
 ## 9. Quick checklist for anything new
 

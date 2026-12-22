@@ -1,9 +1,11 @@
 // Inkling's icons: 24 px grid, 1.75 px rounded strokes, no fills (see BRAND.md).
 // Drawn here rather than taken from a package, so they match the mark and
 // the app needs nothing more to run offline.
+import { useId } from "react";
 
 const PATHS = {
   papers: "M4 5.5A1.5 1.5 0 0 1 5.5 4h4A1.5 1.5 0 0 1 11 5.5v4A1.5 1.5 0 0 1 9.5 11h-4A1.5 1.5 0 0 1 4 9.5zM13 5.5A1.5 1.5 0 0 1 14.5 4h4A1.5 1.5 0 0 1 20 5.5v4a1.5 1.5 0 0 1-1.5 1.5h-4A1.5 1.5 0 0 1 13 9.5zM4 14.5A1.5 1.5 0 0 1 5.5 13h4a1.5 1.5 0 0 1 1.5 1.5v4A1.5 1.5 0 0 1 9.5 20h-4A1.5 1.5 0 0 1 4 18.5zM13 14.5a1.5 1.5 0 0 1 1.5-1.5h4a1.5 1.5 0 0 1 1.5 1.5v4a1.5 1.5 0 0 1-1.5 1.5h-4a1.5 1.5 0 0 1-1.5-1.5z",
+  account: "M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM4.5 20a7.5 7.5 0 0 1 15 0",
   undo: "M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11",
   redo: "m15 14 5-5-5-5M20 9H9.5a5.5 5.5 0 0 0 0 11H13",
   bold: "M7 5h6a3.5 3.5 0 0 1 0 7H7zM7 12h7a3.5 3.5 0 0 1 0 7H7z",
@@ -70,6 +72,7 @@ const PATHS = {
   superscript: "M4 8l7 11M11 8 4 19M16 6a1.75 1.75 0 0 1 3.5 0c0 1.4-3.5 2-3.5 4h3.5",
   subscript: "M4 5l7 11M11 5 4 16M16 16a1.75 1.75 0 0 1 3.5 0c0 1.4-3.5 2-3.5 4h3.5",
   minus: "M5 12h14",
+  grip: "M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01",
   spell: "M3.5 15 7 6l3.5 9M4.8 12h4.4M13 15V6h2.6a2.1 2.1 0 0 1 0 4.2H13M13 10.2h3.1a2.4 2.4 0 0 1 0 4.8H13M14 19l2 2 4.5-4.5",
   spacing: "M11 6h9M11 12h9M11 18h9M5 4v16M3 6l2-2 2 2M3 18l2 2 2-2",
   edit: "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4",
@@ -108,13 +111,34 @@ export function Icon({ name, size = 18, className }: { name: IconName; size?: nu
   );
 }
 
-/** The Inkling mark: an ink drop with a caret (the cursor, and the | key) in it. */
+/** The Inkling mark, as in build/icon-small.svg: always blue, whatever ink the writer's own Inky has. */
 export function Mark({ size = 28, className }: { size?: number; className?: string }) {
+  const id = useId().replace(/\W/g, "");
   return (
     <svg className={`mark${className ? ` ${className}` : ""}`} width={size} height={size} viewBox="0 0 64 64" aria-hidden="true">
-      <rect width="64" height="64" rx="15" fill="var(--brand-tile, #22326B)" />
-      <path fill="var(--brand-drop, #FBF5E8)" d="M32 8 C 37.5 15.6 46.5 24 46.5 34 A 14.5 14.5 0 1 1 17.5 34 C 17.5 24 26.5 15.6 32 8 Z" />
-      <rect className="mark-caret" x="30.25" y="27" width="3.5" height="17" rx="1.75" fill="var(--spark, #E8774B)" />
+      <defs>
+        <linearGradient id={`${id}t`} x1="0" y1="0" x2=".6" y2="1">
+          <stop offset="0" stopColor="var(--brand-tile)" />
+          <stop offset="1" stopColor="var(--brand-tile-2)" />
+        </linearGradient>
+        <radialGradient id={`${id}b`} cx=".34" cy=".42" r=".85">
+          <stop offset="0" stopColor="var(--inky-hi)" />
+          <stop offset=".55" stopColor="var(--inky-mid)" />
+          <stop offset="1" stopColor="var(--inky-lo)" />
+        </radialGradient>
+      </defs>
+      <rect width="64" height="64" rx="15" fill={`url(#${id}t)`} />
+      <g transform="translate(31 33.5) scale(.275) translate(-128 -127)">
+        <path
+          d="M128 220C80 220 50 194 50 156C50 118 80 106 98 80C109 63 112 42 136 34C158 27 176 40 178 60C166 51 152 56 151 70C150 86 166 96 182 114C196 129 206 140 206 158C206 196 176 220 128 220Z"
+          fill={`url(#${id}b)`}
+        />
+        <circle cx="190" cy="66" r="25" fill="var(--inky-light)" />
+        <ellipse cx="99" cy="152" rx="24" ry="29" fill="var(--inky-eye)" />
+        <ellipse cx="159" cy="152" rx="24" ry="29" fill="var(--inky-eye)" />
+        <ellipse cx="103" cy="154" rx="13" ry="16" fill="var(--inky-pupil)" />
+        <ellipse cx="163" cy="154" rx="13" ry="16" fill="var(--inky-pupil)" />
+      </g>
     </svg>
   );
 }

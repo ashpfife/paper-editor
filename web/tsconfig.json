@@ -1,0 +1,10 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    // Cloudflare's own types stand in for the browser's and Node's.
+    "lib": ["ES2022"],
+    "types": ["../worker-configuration.d.ts"]
+  },
+  "include": ["**/*.ts"],
+  "exclude": ["**/*.test.ts"]
+}

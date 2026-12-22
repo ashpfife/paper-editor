@@ -16,6 +16,10 @@ import {
   type WordsResponse,
   type SetupRequest,
   type SetupResponse,
+  type ParagraphType,
+  type PlanRequest,
+  type PlanResponse,
+  MAX_PLAN_CHARS,
   type SourceRequest,
   type SourceResponse,
   type SynonymRequest,
@@ -38,13 +42,13 @@ import {
   processPool,
 } from "../shared/sources";
 import { SOURCE_IMAGE_TYPES, type SourceMedia } from "../shared/api";
-import { modeNote } from "../shared/modes";
+import { modeNote, roleFromTitle } from "../shared/modes";
 import { placeIssues, realWords, type RawProof } from "../shared/proofread";
 import { callJson, LlmError } from "./llm";
 import type { AiTask } from "../shared/api";
 import * as P from "./prompts";
 import * as M from "./mock";
-import { ProofreadOut, WordsOut, CoverageOut, NextOut, OpenerOut, PoolOut, RankOut, SetupOut, SourceOut, SynonymOut } from "./schemas";
+import { ProofreadOut, WordsOut, CoverageOut, NextOut, OpenerOut, PlanOut, PoolOut, RankOut, SetupOut, SourceOut, SynonymOut } from "./schemas";
 
 export type Mode = "live" | "mock";
 
@@ -260,6 +264,42 @@ export async function setup(req: SetupRequest, mode: Mode, signal: AbortSignal):
   });
 }
 
+/** A plan in any form becomes the paper's fields. */
+export async function plan(req: PlanRequest, mode: Mode, signal: AbortSignal): Promise<PlanResponse> {
+  const text = String(req.text ?? "").trim().slice(0, MAX_PLAN_CHARS);
+  if (!text) throw new NoResult();
+  const kept = (p: PlanResponse) => p.assignment || p.thesis || p.points.length || p.paragraphs.length;
+  const process = (raw: z.infer<typeof PlanOut>): PlanResponse | null => {
+    let role: ParagraphType = "body";
+    const out: PlanResponse = {
+      assignment: raw.assignment.trim(),
+      thesis: raw.thesis.trim(),
+      points: raw.points.map((p) => p.trim()).filter(Boolean),
+      paragraphs: raw.paragraphs.slice(0, 200).map((p) => {
+        const title = p.section.trim();
+        if (title) role = roleFromTitle(title) ?? p.type;
+        return { type: p.type, idea: p.idea.trim(), goal: p.goal.trim(), info: p.info.trim(), ...(title ? { section: { title, role } } : {}) };
+      }),
+    };
+    return kept(out) ? out : null;
+  };
+  if (mode === "mock") {
+    const out = process(M.mockPlan(text));
+    if (!out) throw new NoResult();
+    return out;
+  }
+  return withRetry({
+    schema: PlanOut,
+    system: P.planSystem(req.mode),
+    user: P.planUser({ ...req, text }),
+    giveUpMs: GIVE_UP_MS.plan,
+    maxTokens: 12_000,
+    task: "setup",
+    signal,
+    process,
+  });
+}
+
 /**
  * Reads one whole source and returns its most useful points for this essay.
  * Every point's quote must be found in the text, or the point is dropped.
@@ -343,8 +383,9 @@ export async function sourceRank(req: SourceRankRequest, mode: Mode, signal: Abo
     thesis: String(req.setup?.thesis ?? ""),
     points: (req.setup?.points ?? []).map(String),
   };
+  const focus = String(req.focus ?? "").trim().slice(0, 500);
   // Nothing to rank against: the pool's own order, and no model call.
-  if (!setup.thesis.trim() && !setup.points.some((p) => p.trim())) {
+  if (!focus && !setup.thesis.trim() && !setup.points.some((p) => p.trim())) {
     const out = digestWithoutThesis(pool);
     if (!out) throw new NoResult();
     return out;
@@ -358,7 +399,7 @@ export async function sourceRank(req: SourceRankRequest, mode: Mode, signal: Abo
   return withRetry({
     schema: RankOut,
     system: P.RANK_SYSTEM,
-    user: P.rankUser({ pool, setup }),
+    user: P.rankUser({ pool, setup, focus }),
     giveUpMs: GIVE_UP_MS["source-rank"],
     maxTokens: 700,
     task: "source",

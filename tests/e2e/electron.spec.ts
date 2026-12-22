@@ -21,6 +21,7 @@ const env = {
   PAPER_EDITOR_PORT: "47690",
   ANTHROPIC_API_KEY: "",
   AI_MODE: "mock",
+  INKLING_SITE: "http://127.0.0.1:9",
   SOURCES_ROOT: path.join(userData, "sources"),
 } as Record<string, string>;
 
@@ -37,7 +38,10 @@ async function launch(): Promise<ElectronApplication> {
 test("desktop app: write, pop out, restart", async () => {
   let app = await launch();
   let win = await app.firstWindow();
-  await expect(win.getByTestId("setup-assignment")).toBeVisible({ timeout: 30_000 });
+  // Opened for the first time: Inky shows what's here, and can be skipped.
+  await expect(win.getByTestId("tour")).toBeVisible({ timeout: 30_000 });
+  await win.getByTestId("tour-skip").click();
+  await expect(win.getByTestId("setup-assignment")).toBeVisible();
   expect(await win.title()).toBe("Inkling");
   await expect(win.getByTestId("setup-assignment")).toBeFocused();
   // On a cold first start the key can come before the page listens for it: press until it closes.

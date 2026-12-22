@@ -98,7 +98,7 @@ class Proofreader {
     return r.data.real;
   }
 
-  private failed(reason: "timeout" | "error" | "aborted") {
+  private failed(reason: "timeout" | "error" | "aborted" | "pdf") {
     if (reason === "aborted") return this.set("idle");
     this.retryAt = Date.now() + RETRY_MS;
     this.set("failed");

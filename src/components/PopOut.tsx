@@ -9,7 +9,7 @@ import { installOverlayScrollbars } from "../lib/overlayScroll";
  * streams. Closing the window docks it back. Size and place are remembered.
  */
 
-export type PopName = "chat" | "panel";
+export type PopName = "chat" | "chat-2" | "chat-3" | "panel";
 type Bounds = { x: number; y: number; w: number; h: number };
 
 const BOUNDS_KEY = (name: PopName) => `paper-editor.popout.${name}`;
@@ -25,15 +25,18 @@ function loadBounds(name: PopName): Bounds | null {
 
 /** First time: beside the main window, on the chat's or panel's side. */
 function defaultBounds(name: PopName): Bounds {
-  const w = name === "chat" ? 440 : 340;
+  const nth = ["chat", "chat-2", "chat-3"].indexOf(name);
+  const w = nth >= 0 ? 440 : 340;
   const h = Math.min(window.outerHeight || 900, screen.availHeight || 900);
   const left = (screen as Screen & { availLeft?: number }).availLeft ?? 0;
   const right = left + (screen.availWidth || 1600);
   const x =
-    name === "chat"
-      ? Math.max(left, window.screenX - w)
+    nth >= 0
+      ? // More than one: a little lower and to the right each time, so all can be seen.
+        Math.max(left, window.screenX - w) + nth * 48
       : Math.min(right - w, window.screenX + (window.outerWidth || 1200));
-  return { x, y: window.screenY, w, h };
+  const down = Math.max(nth, 0) * 48;
+  return { x, y: window.screenY + down, w, h: h - down };
 }
 
 /** Windows we are about to close, by name: kept if the component mounts again at once (StrictMode, re-renders). */
@@ -88,7 +91,7 @@ export function PopOut({
     doc.documentElement.lang = document.documentElement.lang;
     doc.body.replaceChildren();
     const root = doc.createElement("div");
-    root.className = `popout popout-${name}`;
+    root.className = `popout popout-${name === "panel" ? "panel" : "chat"}`;
     root.setAttribute("data-testid", `popout-${name}`);
     doc.body.append(root);
     setContainer(root);

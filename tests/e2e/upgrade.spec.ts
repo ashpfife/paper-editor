@@ -60,14 +60,16 @@ test("bring in a plan made with another AI", async ({ page, context }) => {
   await page.keyboard.type("Write 900 words on remote work.");
   await page.getByTestId("setup-import").click();
   await expect(page.getByTestId("plan-import")).toBeVisible();
-  await expect(page.getByTestId("plan-copy-prompt")).toBeFocused();
-  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("plan-paste")).toBeFocused();
+  await page.locator(".import-other summary").click();
+  await page.getByTestId("plan-copy-prompt").click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("# Inkling plan");
   await shot(page, "plan-import-1");
 
-  // Something else says so.
+  // A plan in any other form waits for the AI to be asked.
   await page.getByTestId("plan-paste").fill("Remote work is good for people.");
-  await expect(page.getByTestId("plan-import-error")).toContainText("no thesis or paragraph plan");
+  await expect(page.getByTestId("plan-found")).toHaveCount(0);
+  await expect(page.getByTestId("plan-sort")).toBeEnabled();
 
   await page.getByTestId("plan-file").setInputFiles({ name: "inkling-plan.md", mimeType: "text/markdown", buffer: Buffer.from(PLAN) });
   await expect(page.getByTestId("plan-found-paragraph")).toHaveCount(2);

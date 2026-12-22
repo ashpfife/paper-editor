@@ -286,6 +286,18 @@ export function mockCoverage(r: CoverageRequest): CoverageResponse {
   };
 }
 
+/** Demo mode's reading of a rough plan: the first line is the thesis, each line after it a paragraph. */
+export function mockPlan(text: string) {
+  const lines = text.split("\n").map((l) => l.replace(/^[-*•\d.)\s]+/, "").trim()).filter(Boolean);
+  const [first = "", ...rest] = lines;
+  return {
+    assignment: "",
+    thesis: first.replace(/^thesis:?\s*/i, ""),
+    points: [] as string[],
+    paragraphs: rest.map((idea, i) => ({ type: i === 0 ? ("intro" as const) : i === rest.length - 1 ? ("conclusion" as const) : ("body" as const), idea, goal: "", info: "", section: "" })),
+  };
+}
+
 export function mockSetup(r: SetupRequest): SetupResponse {
   const lines = r.assignment
     .split(/\n|(?<=[.!?])\s+/)

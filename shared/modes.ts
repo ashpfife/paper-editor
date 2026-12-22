@@ -126,12 +126,13 @@ export const FEATURES: { id: Feature; label: (m: ModeDef) => string }[] = [
 
 type Parts = Partial<Record<Feature, boolean>>;
 /**
- * Which parts a paper uses: its own choices, then its mode's. `has`: the parts
- * with something in them already, which stay in sight whatever the mode.
+ * Which parts a paper uses: its own choices, then the writer's defaults for
+ * its kind (`own`), then the kind's. `has`: the parts with something in them
+ * already, which stay in sight whatever the mode.
  */
-export function featuresOf(p: { mode?: WritingMode; features?: Parts }, has: Parts = {}): Record<Feature, boolean> {
+export function featuresOf(p: { mode?: WritingMode; features?: Parts }, has: Parts = {}, own: Parts = {}): Record<Feature, boolean> {
   const m = modeOf(p.mode);
-  return Object.fromEntries(FEATURES.map((f) => [f.id, p.features?.[f.id] ?? (!m.off.includes(f.id) || !!has[f.id])])) as Record<Feature, boolean>;
+  return Object.fromEntries(FEATURES.map((f) => [f.id, p.features?.[f.id] ?? ((own[f.id] ?? !m.off.includes(f.id)) || !!has[f.id])])) as Record<Feature, boolean>;
 }
 
 /** Titles compared without case, numbering or punctuation: "2. Methods:" is "methods". */

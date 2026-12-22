@@ -1,8 +1,10 @@
+import { IS_SITE } from "../lib/account";
 import { useEffect, useRef, useState } from "react";
 import { blankDetails, missingDetails, worksList, type CiteDetails, type CiteStyle } from "../../shared/cite";
 import { detailsOf, sourceLabel } from "../lib/works";
 import { Cited } from "./Cited";
 import { DetailsForm } from "./DetailsForm";
+import { AskBox } from "./AskBox";
 import type { Source } from "../types";
 import { citeOf } from "../../shared/sources";
 import { ACCEPT } from "../lib/extract";
@@ -35,6 +37,9 @@ export function statusLine(s: Source): string {
  * The writer's sources for this document. Keyboard only: arrows move, Enter
  * adds or opens, Delete twice removes, Esc goes back or closes.
  */
+/** The first row: the website can't see folders, so there it's the one after. */
+const TOP = IS_SITE ? 1 : 0;
+
 export function SourcesOverlay({
   sources,
   points,
@@ -52,6 +57,7 @@ export function SourcesOverlay({
   onStartDone,
   onDetails,
   onAddManual,
+  onAsk,
 }: {
   sources: Source[];
   points: string[];
@@ -73,13 +79,15 @@ export function SourcesOverlay({
   onStartDone?: (id?: string) => void;
   onDetails: (id: string, d: CiteDetails) => Promise<void>;
   onAddManual: (d: CiteDetails) => Promise<string | null>;
+  /** Sends what to change to the chat. */
+  onAsk: (text: string) => void;
 }) {
   const [view, setView] = useState<View>(start ?? { kind: "list" });
-  const [index, setIndexState] = useState(0);
+  const [index, setIndexState] = useState(TOP);
   // Keys can come faster than React redraws: the handler reads the row from here.
-  const indexRef = useRef(0);
+  const indexRef = useRef(TOP);
   const setIndex = (v: number | ((i: number) => number)) => {
-    const n = typeof v === "function" ? v(indexRef.current) : v;
+    const n = Math.max(TOP, typeof v === "function" ? v(indexRef.current) : v);
     indexRef.current = n;
     setIndexState(n);
   };
@@ -139,6 +147,10 @@ export function SourcesOverlay({
     } else if (e.key === "ArrowUp" || (e.key === "Tab" && e.shiftKey)) {
       e.preventDefault();
       setIndex((i) => (i - 1 + count) % count);
+    } else if (e.key === "/") {
+      const ask = ref.current?.querySelector<HTMLElement>(".ask-box input");
+      if (ask) e.preventDefault();
+      ask?.focus();
     } else if (e.key === "Home") {
       setIndex(0);
     } else if (e.key === "End") {
@@ -193,19 +205,22 @@ export function SourcesOverlay({
               Add what you're reading. Each source is read in full; its best points for your thesis show up in the side
               panel and in "next" and "opener".
             </p>
+            {sources.length > 0 && <AskBox placeholder="Say what to change: “find more on cost in the Chen report”" onAsk={onAsk} />}
             <ul role="listbox" aria-activedescendant={`src-row-${index}`}>
-              <li
-                id="src-row-0"
-                role="option"
-                aria-selected={index === 0}
-                className={`row new ${index === 0 ? "active" : ""}`}
-                data-testid="folder-row"
-              >
-                <span className="row-title">{folder ? "Open the sources folder" : "+ Use a sources folder"}</span>
-                <span className="row-date src-folder" title={folder}>
-                  {folder ?? "drop files in it and they're read automatically"}
-                </span>
-              </li>
+              {!IS_SITE && (
+                <li
+                  id="src-row-0"
+                  role="option"
+                  aria-selected={index === 0}
+                  className={`row new ${index === 0 ? "active" : ""}`}
+                  data-testid="folder-row"
+                >
+                  <span className="row-title">{folder ? "Open the sources folder" : "+ Use a sources folder"}</span>
+                  <span className="row-date src-folder" title={folder}>
+                    {folder ?? "drop files in it and they're read automatically"}
+                  </span>
+                </li>
+              )}
               <li id="src-row-1" role="option" aria-selected={index === 1} className={`row new ${index === 1 ? "active" : ""}`}>
                 <span className="row-title">+ Add files (PDF, Word, text, images)</span>
               </li>
@@ -256,6 +271,11 @@ export function SourcesOverlay({
               <span>
                 <kbd>Del</kbd> remove
               </span>
+              {sources.length > 0 && (
+                <span>
+                  <kbd>/</kbd> ask
+                </span>
+              )}
               <span>
                 <kbd>Esc</kbd> close
               </span>
@@ -348,7 +368,7 @@ export function SourcesOverlay({
               } else if (e.key === "Enter") {
                 if (e.target !== e.currentTarget) return; // a button in it
                 e.preventDefault();
-                if (detail.kind !== "manual") onRetry(detail.id);
+                if (detail.kind !== "manual" && !detail.partial) onRetry(detail.id);
               } else {
                 setConfirmDelete(null);
               }
@@ -360,10 +380,15 @@ export function SourcesOverlay({
               {detail.media?.type === "application/pdf" ? "Scanned PDF" : KIND_LABEL[detail.kind]} · {detail.name}
               {detail.truncated ? " · only the first part was read (it's very long)" : ""}
             </p>
+            {detail.partial && (
+              <p className="muted" data-testid="source-partial">
+                The full source is kept on another computer. This is what the AI took from it.
+              </p>
+            )}
             {detail.status !== "ready" || detail.error ? (
               <p className={detail.status === "failed" ? "error" : "muted"} data-testid="source-status">
                 {statusLine(detail)}
-                {detail.status === "failed" || detail.error ? " Press Enter to read it again." : ""}
+                {!detail.partial && (detail.status === "failed" || detail.error) ? " Press Enter to read it again." : ""}
               </p>
             ) : null}
             <div className="src-entry" data-testid="source-entry">
@@ -414,7 +439,7 @@ export function SourcesOverlay({
               <span>
                 <kbd>E</kbd> edit details
               </span>
-              {detail.kind !== "manual" && (
+              {detail.kind !== "manual" && !detail.partial && (
                 <span>
                   <kbd>Enter</kbd> read again
                 </span>

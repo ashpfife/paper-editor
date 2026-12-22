@@ -184,7 +184,7 @@ function createMainWindow() {
     backgroundColor: background(),
     autoHideMenuBar: !isMac,
     show: false,
-    icon: path.join(root, "build", "icon.png"),
+    icon: path.join(root, "build", process.platform === "win32" ? "icon.ico" : "icon.png"),
     webPreferences: webPreferences(),
   });
   if (s.maximized) win.maximize();
@@ -404,7 +404,7 @@ function buildMenu() {
         { label: "What's New", click: () => shell.openExternal("https://github.com/ashpfife/paper-editor/releases") },
         { type: "separator" },
         { label: "Inkling on GitHub", click: () => shell.openExternal("https://github.com/ashpfife/paper-editor") },
-        { label: "Get an Anthropic API key", click: () => shell.openExternal("https://platform.claude.com/settings/keys") },
+        item("Request a Feature…", "requests"),
         ...(isMac
           ? []
           : [

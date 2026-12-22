@@ -6,6 +6,7 @@ import type { PlanEntry } from "../types";
 import { blankEntry, fromGroups, isBlank, toGroups, type PlanGroup } from "../editor/paragraphs";
 import { useFocusTrap } from "./useFocusTrap";
 import { Icon } from "./Icon";
+import { AskBox } from "./AskBox";
 
 type Field = "idea" | "goal" | "info";
 
@@ -24,6 +25,7 @@ export function PlanScreen({
   missingTitles,
   onSave,
   onImport,
+  onAsk,
 }: {
   plan: PlanEntry[];
   mode?: WritingMode;
@@ -37,6 +39,8 @@ export function PlanScreen({
   onSave: (plan: PlanEntry[], titles?: boolean) => void;
   /** Opens the plan import, once this plan is saved. */
   onImport: () => void;
+  /** Sends what to change to the chat, once this plan is saved. */
+  onAsk: (text: string) => void;
 }) {
   const m = modeOf(mode);
   const firstRole = m.roles.includes("intro") ? "intro" : m.roles[0];
@@ -248,9 +252,16 @@ export function PlanScreen({
             }}
             data-testid="plan-import-open"
           >
-            Bring in a plan from another AI
+            Bring in a plan you made elsewhere
           </button>
         </p>
+        <AskBox
+          placeholder="Or say what to change: “add a paragraph on cost after the second”"
+          onAsk={(text) => {
+            save();
+            onAsk(text);
+          }}
+        />
         {empty && (
           <div className="plan-starts" data-testid="plan-starts">
             <span className="muted">Start from</span>

@@ -111,7 +111,7 @@ export function VersionsOverlay({
       <div ref={ref} className="overlay versions" role="dialog" aria-modal="true" aria-label="Earlier versions" data-testid="versions">
         <div className="versions-side">
           <h1>Earlier versions</h1>
-          <p className="muted">Kept as you write, on this computer.</p>
+          <p className="muted">Kept as you write, on this device. The ones you name go to your account too, if you have one.</p>
           {naming === "new" ? (
             nameForm
           ) : (

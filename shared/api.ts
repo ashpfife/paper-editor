@@ -1,5 +1,6 @@
 // Request and response shapes for the five endpoints. Shared by client and server.
 
+import type { ProviderId } from "./providers";
 import type { FoundDetails } from "./cite";
 import type { WritingMode } from "./modes";
 
@@ -184,6 +185,8 @@ export type SourcePoolResponse = SourcePool;
 export type SourceRankRequest = {
   pool: SourcePool;
   setup: { assignment: string; thesis: string; points: string[] };
+  /** What the writer asked to have picked out of this source. */
+  focus?: string;
 };
 export type SourceRankResponse = SourceDigest;
 
@@ -245,6 +248,12 @@ export type CoverageResponse = {
 export type SetupRequest = { assignment: string };
 export type SetupResponse = { requirements: string[]; wordTarget: number | null };
 
+/** A plan in any form, sorted into the paper's fields. */
+export type PlanRequest = { text: string; mode?: WritingMode };
+export type PlanResponse = import("./planFile").PlanFile;
+/** The longest plan that's read, in characters. */
+export const MAX_PLAN_CHARS = 60_000;
+
 /** AI proofreading: paragraphs the writer has finished with, checked for mistakes. */
 export type ProofreadRequest = {
   mode?: WritingMode;
@@ -282,7 +291,34 @@ export type HealthResponse = {
   model: string;
   /** Set when the server also serves the built app (npm start). */
   app?: { pid: number; startedAt: number };
+  /** The website's bot check for new accounts. */
+  turnstile?: string;
 };
+
+/** The assistant outside the papers. It gets the list of papers, never what's in them. */
+export type InkyRequest = {
+  /** What the writer calls it. */
+  name: string;
+  /** The writer's own first name, if they're signed in and gave one. */
+  you?: string;
+  /** The papers, one line each: title, kind, length, headings (src/lib/inky.ts). */
+  papers: string;
+  /** Settings and commands, as they are now. */
+  app: string;
+  messages: ChatMessage[];
+  turn?: ChatRequest["turn"];
+};
+
+/** A change the model asked for, checked by the server; the app carries it out. */
+export type ChatCall = { id: string; name: string; input?: unknown; error?: string };
+/** The chat's reply, one JSON object a line. With no "calls", the reply is finished. */
+export type ChatEvent =
+  | { t: "text"; v: string }
+  /** It has started on a change (a long one takes a while to write). */
+  | { t: "tool"; name: string }
+  /** Carry these out, then send the same request with `content` and the results added to `turn`. */
+  | { t: "calls"; content: unknown[]; calls: ChatCall[] }
+  | { t: "error"; v: string };
 
 // ---------------------------------------------------------------- AI settings
 
@@ -294,36 +330,24 @@ export const TASKS = [
   { id: "next", label: "What next", hint: "Has 4 s" },
   { id: "proofread", label: "Proofreading", hint: "In the background, when you turn it on" },
   { id: "coverage", label: "Requirement checking", hint: "In the background" },
-  { id: "setup", label: "Reading the assignment", hint: "In the background" },
+  { id: "setup", label: "Reading the assignment, and plans you paste", hint: "In the background" },
   { id: "source", label: "Reading sources", hint: "In the background; long documents" },
-  { id: "chat", label: "Chat", hint: "Streams; reads every source" },
+  { id: "chat", label: "Chats about a paper", hint: "Streams; reads every source" },
+  { id: "inky", label: "Inky, outside your papers", hint: "Streams; never reads a paper" },
 ] as const;
 export type AiTask = (typeof TASKS)[number]["id"];
 
-export const DEFAULT_MODELS: Record<AiTask, string> = {
-  synonym: "claude-haiku-5-5",
-  rephrase: "claude-sonnet-5-5",
-  opener: "claude-sonnet-5-5",
-  next: "claude-sonnet-5-5",
-  proofread: "claude-sonnet-5-5",
-  coverage: "claude-sonnet-5-5",
-  setup: "claude-sonnet-5-5",
-  source: "claude-sonnet-5-5",
-  chat: "claude-sonnet-5-5",
-};
-
-/** The models offered in the list; any other model id can be typed in. */
-export const MODEL_CHOICES = [
-  { id: "claude-haiku-5-5", label: "Claude Haiku 5.5", note: "fastest, cheapest" },
-  { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5", note: "fast and smart" },
-  { id: "claude-opus-5-5", label: "Claude Opus 5.5", note: "smartest, slower, costs more" },
-  { id: "claude-fable-5-2", label: "Claude Fable 5.2", note: "always thinks first: slow" },
-] as const;
-
 export type AiSettings = {
   mode: "live" | "mock";
+  provider: ProviderId;
+  /** The providers with a key saved, so switching to one needs nothing more. */
+  withKeys: ProviderId[];
+  /** Where requests go, for a server of your own ("custom"). */
+  baseUrl: string;
   /** Where the key in use came from. */
-  keySource: "saved" | "env" | "none";
+  keySource: "saved" | "env" | "shared" | "none";
+  /** The website: whether a code word opens its owner's key for you, and what's left of your share this month (0 to 1). */
+  shared?: { offered: boolean; on: boolean; left: number };
   /** The last 4 characters, e.g. "…a1B2". Never the key itself. */
   keyHint: string | null;
   /** AI_MODE=mock in the environment: no model is called even with a key. */
@@ -332,6 +356,10 @@ export type AiSettings = {
   configFile: string;
 };
 export type AiSettingsUpdate = {
+  /** Switches provider; the rest of the update is for the new one. */
+  provider?: ProviderId;
+  /** Only for "custom". */
+  baseUrl?: string;
   /** A new key; null removes the saved key. Left out: unchanged. */
   apiKey?: string | null;
   models?: Partial<Record<AiTask, string>>;
@@ -371,6 +399,10 @@ export type ChatRequest = {
   sources: ChatSource[];
   /** The conversation so far, ending with the writer's new message. */
   messages: ChatMessage[];
+  /** The app as it is now: its settings, and the commands with their keys. */
+  app?: string;
+  /** This reply so far, when it's making changes: what the model said and did, and how each went. */
+  turn?: { role: "user" | "assistant"; content: unknown[] }[];
 };
 
 export const GIVE_UP_MS = {
@@ -382,12 +414,13 @@ export const GIVE_UP_MS = {
   proofread: 15000,
   words: 15000,
   coverage: 8000,
-  setup: 8000,
+  setup: 20000,
+  plan: 90_000,
   /** Reading a whole source runs in the background, so it gets much longer. */
   source: 120000,
   /** Stage one: the whole source, once. */
   "source-pool": 120000,
   /** Stage two: picks from the pool; a few thousand tokens. */
-  "source-rank": 20000,
+  "source-rank": 30000,
 } as const;
 export type Endpoint = keyof typeof GIVE_UP_MS;
